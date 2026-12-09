@@ -27,6 +27,7 @@ from .const import (
     DEFAULT_SIDEBAR_ICON,
     DEFAULT_SIDEBAR_TITLE,
     DOMAIN,
+    INTEGRATION_VERSION,
     PANEL_URL_PATH,
     STATIC_URL_PATH,
     STORAGE_KEY,
@@ -48,13 +49,22 @@ def _load_seed_workspace() -> dict | None:
     return None
 
 
+def _ensure_workspace_defaults(workspace: dict) -> dict:
+    """Safely ensure top-level keys exist on upgrade without ever modifying user entities or commands."""
+    workspace.setdefault("settings", {})
+    workspace.setdefault("areas", [])
+    workspace.setdefault("entities", [])
+    workspace.setdefault("actions", [])
+    return workspace
+
+
 def _write_initial_automations(config_dir: str, yaml_content: str) -> None:
     target = Path(config_dir) / AUTOMATIONS_FILENAME
     target.write_text(yaml_content, encoding="utf-8")
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Set up LexiAssist from a config entry."""
+    """Set up LexiAssist from a config entry while preserving all user-configured commands and entities."""
     detected_language = await async_detect_assistant_language(hass)
     store: Store = Store(hass, STORAGE_VERSION, STORAGE_KEY)
     workspace = await store.async_load()
@@ -74,6 +84,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             seed_workspace=seed_ws,
         )
         await store.async_save(workspace)
+    else:
+        workspace = _ensure_workspace_defaults(workspace)
 
     engine = LexiconEngine(workspace)
     hass.data[DOMAIN] = {
@@ -108,7 +120,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         frontend_url_path=PANEL_URL_PATH,
         sidebar_title=sidebar_title,
         sidebar_icon=sidebar_icon,
-        module_url=f"{STATIC_URL_PATH}/lexi-assist-panel.js",
+        module_url=f"{STATIC_URL_PATH}/lexi-assist-panel.js?v={INTEGRATION_VERSION}",
         require_admin=False,
     )
 

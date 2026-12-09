@@ -72,6 +72,7 @@ class LexiAssistPanel extends HTMLElement {
     this._entSearch = "";
     this._entSelected = "";
     this._entMode = "active";
+    this._entDirectService = "script.turn_on";
     this._entAliases = "";
     this._entResponse = "";
 
@@ -228,6 +229,71 @@ class LexiAssistPanel extends HTMLElement {
       .filter(Boolean);
   }
 
+  _isDirectDefaultDomain(dom) {
+    return ["script", "scene", "button", "input_button", "automation"].includes(
+      String(dom || "").toLowerCase()
+    );
+  }
+
+  _defaultDirectService(dom) {
+    const d = String(dom || "").toLowerCase().trim();
+    if (d === "script") return "script.turn_on";
+    if (d === "scene") return "scene.turn_on";
+    if (d === "button") return "button.press";
+    if (d === "input_button") return "input_button.press";
+    if (d === "automation") return "automation.trigger";
+    if (d === "vacuum") return "vacuum.start";
+    if (!d || d === "custom") return "homeassistant.turn_on";
+    return d + ".turn_on";
+  }
+
+  _syncEntityModalFields() {
+    const modeSel = this.shadowRoot.getElementById("entModeSel");
+    if (modeSel) modeSel.value = this._entMode;
+
+    const svcWrap = this.shadowRoot.getElementById("entDirectSvcWrap");
+    if (svcWrap) svcWrap.style.display = this._entMode === "direct" ? "block" : "none";
+
+    const svcInp = this.shadowRoot.getElementById("entDirectSvcInput");
+    if (svcInp && this._entDirectService) svcInp.value = this._entDirectService;
+
+    const aliasLabel = this.shadowRoot.getElementById("entAliasLabel");
+    if (aliasLabel) {
+      aliasLabel.textContent =
+        this._entMode === "direct"
+          ? "Full Spoken Command Phrases (comma-separated, exact sentence)"
+          : this._entMode === "passive"
+            ? "Passive Trigger Phrases (comma-separated, no verb needed)"
+            : "Inflected Spoken Aliases (comma-separated)";
+    }
+
+    const aliasInp = this.shadowRoot.getElementById("entAliasInput");
+    if (aliasInp) {
+      aliasInp.placeholder =
+        this._entMode === "direct"
+          ? "e.g. uprac kuchyňu, povysávaj kuchyňu"
+          : this._entMode === "passive"
+            ? "e.g. teplota v spálni, teplotu v spálni"
+            : "e.g. spálňovú lampu, lampu v spálni";
+    }
+
+    const respLabel = this.shadowRoot.getElementById("entRespLabel");
+    if (respLabel) {
+      respLabel.textContent =
+        this._entMode === "passive"
+          ? "Voice Assist Response (use {state} for live HA sensor value)"
+          : "Optional Voice Reply (leave empty for silent execution)";
+    }
+
+    const respInp = this.shadowRoot.getElementById("entRespInput");
+    if (respInp) {
+      respInp.placeholder =
+        this._entMode === "passive"
+          ? "Teplota v spálni je {state} stupňov."
+          : "Leave empty for silent execution (e.g. Upratujem kuchyňu.)";
+    }
+  }
+
   _updateEntitySuggestionsDom() {
     const box = this.shadowRoot.getElementById("entSuggestionsBox");
     if (!box) return;
@@ -275,18 +341,16 @@ class LexiAssistPanel extends HTMLElement {
         this._entSelected = eid;
         this._entSearch = eid;
         const dom = eid.split(".")[0];
-        this._entMode = dom === "sensor" || dom === "binary_sensor" ? "passive" : "active";
+        this._entMode =
+          dom === "sensor" || dom === "binary_sensor"
+            ? "passive"
+            : this._isDirectDefaultDomain(dom)
+              ? "direct"
+              : "active";
+        this._entDirectService = this._defaultDirectService(dom);
         const inp = this.shadowRoot.getElementById("entSearchInput");
         if (inp) inp.value = eid;
-        const modeSel = this.shadowRoot.getElementById("entModeSel");
-        if (modeSel) modeSel.value = this._entMode;
-        const respLabel = this.shadowRoot.getElementById("entRespLabel");
-        if (respLabel) {
-          respLabel.textContent =
-            this._entMode === "passive"
-              ? "Voice Assist Response (use {state} for live HA sensor value)"
-              : "Optional Custom Spoken Response";
-        }
+        this._syncEntityModalFields();
         box.innerHTML =
           '<div style="padding:8px 10px;font-size:12px;color:var(--primary-color,#0369a1)">Selected: <strong>' +
           this._escapeHtml(eid) +
@@ -304,7 +368,8 @@ class LexiAssistPanel extends HTMLElement {
     }
 
     const liveEntities = this._getLiveEntities();
-    const activeCount = (ws.entities || []).filter((e) => e.mode !== "passive").length;
+    const activeCount = (ws.entities || []).filter((e) => e.mode !== "passive" && e.mode !== "direct").length;
+    const directCount = (ws.entities || []).filter((e) => e.mode === "direct").length;
     const passiveCount = (ws.entities || []).filter((e) => e.mode === "passive").length;
 
     this.shadowRoot.innerHTML = `
@@ -456,7 +521,7 @@ class LexiAssistPanel extends HTMLElement {
       <div class="content">
         <div class="stats">
           <div><div class="stat-label">Generated Combinations</div><div class="stat-val">${this._stats.phrase_count}</div><div class="muted">Compiled in ${this._stats.build_time_ms} ms</div></div>
-          <div><div class="stat-label">Configured Entities</div><div class="stat-val">${(ws.entities || []).length}</div><div class="muted">${activeCount} active · ${passiveCount} passive</div></div>
+          <div><div class="stat-label">Configured Entities</div><div class="stat-val">${(ws.entities || []).length}</div><div class="muted">${activeCount} active · ${directCount} direct · ${passiveCount} passive</div></div>
           <div><div class="stat-label">Live HA Entities Available</div><div class="stat-val">${liveEntities.length}</div><div class="muted">Synced from hass.states</div></div>
           <div><div class="stat-label">Index Collisions</div><div class="stat-val">${this._stats.collision_count}</div><div class="muted">${this._stats.collision_count === 0 ? "Clean O(1) index" : "Review in Combinations"}</div></div>
         </div>
@@ -494,6 +559,7 @@ class LexiAssistPanel extends HTMLElement {
       this._entAliases = "";
       this._entResponse = "";
       this._entMode = "active";
+      this._entDirectService = "script.turn_on";
       this._render();
     };
 
@@ -528,7 +594,13 @@ class LexiAssistPanel extends HTMLElement {
           else delete ws.entities[idx].actionResponses[svc];
         } else {
           ws.entities[idx][field] = e.target.value;
-          if (field === "mode") this._render();
+          if (field === "mode") {
+            if (e.target.value === "direct" && !ws.entities[idx].directService) {
+              const dom = (ws.entities[idx].entityId || "").split(".")[0] || ws.entities[idx].domain;
+              ws.entities[idx].directService = this._defaultDirectService(dom);
+            }
+            this._render();
+          }
         }
       };
     });
@@ -610,12 +682,12 @@ class LexiAssistPanel extends HTMLElement {
             const replyEl = this.shadowRoot.querySelector('[data-cmd-reply="' + item.service + '"]');
             if (!aliasEl) return;
             const phrases = this._splitCsv(aliasEl.value);
-            const reply = replyEl ? replyEl.value.trim() : item.defaultReply;
+            const reply = replyEl ? replyEl.value.trim() : "";
             const idx = ws.actions.findIndex((a) => a.service === item.service && (a.domains || []).includes(this._cmdDomain));
             if (idx >= 0) {
               if (phrases.length) {
                 ws.actions[idx].phrases = phrases;
-                ws.actions[idx].responseTemplate = reply || item.defaultReply;
+                ws.actions[idx].responseTemplate = reply;
               } else {
                 ws.actions.splice(idx, 1);
               }
@@ -630,7 +702,7 @@ class LexiAssistPanel extends HTMLElement {
                 phrases,
                 requiresNumber: item.service === "climate.set_temperature",
                 numberSuffixes: item.service === "climate.set_temperature" ? ["°c", "°f", "degrees", "stupňov", "stupne", "stupňů", "stopni", "grad", "fok", "stupnjeva"] : [],
-                responseTemplate: reply || item.defaultReply,
+                responseTemplate: reply,
                 enabled: true,
               });
             }
@@ -646,7 +718,22 @@ class LexiAssistPanel extends HTMLElement {
       if (searchEl) {
         searchEl.oninput = (e) => {
           this._entSearch = e.target.value;
-          if (this._entSearch.includes(".")) this._entSelected = this._entSearch.trim();
+          const trimmed = this._entSearch.trim().toLowerCase();
+          if (trimmed.includes(".")) {
+            this._entSelected = trimmed;
+            const dom = trimmed.split(".")[0];
+            const nextMode =
+              dom === "sensor" || dom === "binary_sensor"
+                ? "passive"
+                : this._isDirectDefaultDomain(dom)
+                  ? "direct"
+                  : "active";
+            if (nextMode !== this._entMode) {
+              this._entMode = nextMode;
+            }
+            this._entDirectService = this._defaultDirectService(dom);
+            this._syncEntityModalFields();
+          }
           this._updateEntitySuggestionsDom(); // Focus-safe live autocomplete!
         };
       }
@@ -654,15 +741,17 @@ class LexiAssistPanel extends HTMLElement {
       if (modeSel) {
         modeSel.onchange = (e) => {
           this._entMode = e.target.value;
-          const respLabel = this.shadowRoot.getElementById("entRespLabel");
-          if (respLabel) {
-            respLabel.textContent =
-              this._entMode === "passive"
-                ? "Voice Assist Response (use {state} for live HA sensor value)"
-                : "Optional Custom Spoken Response";
+          if (this._entMode === "direct") {
+            const dom = (this._entSelected || this._entSearch).split(".")[0] || "script";
+            if (!this._entDirectService) {
+              this._entDirectService = this._defaultDirectService(dom);
+            }
           }
+          this._syncEntityModalFields();
         };
       }
+      const svcEl = this.shadowRoot.getElementById("entDirectSvcInput");
+      if (svcEl) svcEl.oninput = (e) => (this._entDirectService = e.target.value);
       const aliasEl = this.shadowRoot.getElementById("entAliasInput");
       if (aliasEl) aliasEl.oninput = (e) => (this._entAliases = e.target.value);
       const respEl = this.shadowRoot.getElementById("entRespInput");
@@ -674,26 +763,35 @@ class LexiAssistPanel extends HTMLElement {
           const eid = (this._entSelected || this._entSearch).trim().toLowerCase();
           const aliases = this._splitCsv(this._entAliases);
           if (!eid || !aliases.length) {
-            this._statusMsg = "Please select an entity and enter at least one spoken alias.";
+            this._statusMsg = "Please select an entity and enter at least one spoken phrase or alias.";
             this._render();
             return;
           }
           const dom = eid.split(".")[0] || "custom";
           const haMeta = this._getLiveEntities().find((x) => x.entity_id === eid);
           const existingIdx = ws.entities.findIndex((x) => x.entityId === eid);
+          const existing = existingIdx >= 0 ? ws.entities[existingIdx] : null;
           const record = {
-            id: existingIdx >= 0 ? ws.entities[existingIdx].id : "ent-" + Date.now(),
+            id: existing ? existing.id : "ent-" + Date.now(),
             entityId: eid,
             domain: dom,
             mode: this._entMode,
-            friendlyName: haMeta ? haMeta.friendly_name : eid,
+            friendlyName: haMeta ? haMeta.friendly_name : (existing?.friendlyName || eid),
             spokenLabel: aliases[0],
-            areaId: null,
-            forms: [],
+            areaId: existing ? existing.areaId : null,
+            forms: existing ? (existing.forms || []) : [],
             standaloneForms: aliases,
             ...(this._entMode === "passive"
               ? { passiveResponseTemplate: this._entResponse.trim() || aliases[0] + ": {state}" }
-              : { customResponse: this._entResponse.trim() }),
+              : this._entMode === "direct"
+                ? {
+                    directService: (this._entDirectService || "").trim() || this._defaultDirectService(dom),
+                    customResponse: this._entResponse.trim(),
+                  }
+                : {
+                    customResponse: this._entResponse.trim(),
+                    ...(existing?.actionResponses ? { actionResponses: existing.actionResponses } : {}),
+                  }),
             enabled: true,
           };
           if (existingIdx >= 0) ws.entities[existingIdx] = record;
@@ -722,6 +820,7 @@ class LexiAssistPanel extends HTMLElement {
         <div class="seg">
           <button class="${this._entFilter === "all" ? "active" : ""}" data-ent-filter="all">All (${ws.entities.length})</button>
           <button class="${this._entFilter === "active" ? "active" : ""}" data-ent-filter="active">Active</button>
+          <button class="${this._entFilter === "direct" ? "active" : ""}" data-ent-filter="direct">Direct / Scripts</button>
           <button class="${this._entFilter === "passive" ? "active" : ""}" data-ent-filter="passive">Passive Sensors</button>
         </div>
       </div>
@@ -732,7 +831,7 @@ class LexiAssistPanel extends HTMLElement {
             <button class="list-btn ${idx === activeIdx ? "active" : ""}" data-select-ent="${idx}">
               <div style="font-weight:600;font-size:13px;">${this._escapeHtml(ent.friendlyName || ent.entityId)}</div>
               <div class="mono muted">${this._escapeHtml(ent.entityId)}</div>
-              <div class="muted" style="margin-top:3px;">${ent.mode === "passive" ? "Passive Sensor" : "Active Control"} · ${this._escapeHtml((ent.standaloneForms || []).join(", "))}</div>
+              <div class="muted" style="margin-top:3px;">${ent.mode === "passive" ? "Passive Sensor" : ent.mode === "direct" ? "Direct Phrase" : "Active Control"} · ${this._escapeHtml((ent.standaloneForms || []).join(", "))}</div>
             </button>`).join("")}
         </div>
 
@@ -750,17 +849,32 @@ class LexiAssistPanel extends HTMLElement {
               <div>
                 <label>Behavior Mode</label>
                 <select data-ent-edit="${activeIdx}" data-field="mode">
-                  <option value="active" ${active.mode !== "passive" ? "selected" : ""}>Active Control</option>
-                  <option value="passive" ${active.mode === "passive" ? "selected" : ""}>Passive Sensor</option>
+                  <option value="active" ${active.mode !== "passive" && active.mode !== "direct" ? "selected" : ""}>Active Control (Verb + Entity)</option>
+                  <option value="direct" ${active.mode === "direct" ? "selected" : ""}>Direct Full Phrase (Script / Sequence)</option>
+                  <option value="passive" ${active.mode === "passive" ? "selected" : ""}>Passive Sensor (Direct reply with {state})</option>
                 </select>
               </div>
               <div><label>Spoken Name ({spoken_label})</label><input value="${this._escapeHtml(active.spokenLabel || "")}" data-ent-edit="${activeIdx}" data-field="spokenLabel" /></div>
-              <div><label>Inflected Aliases (comma-separated)</label><input value="${this._escapeHtml((active.standaloneForms || []).join(", "))}" data-ent-edit="${activeIdx}" data-field="standaloneForms" /></div>
+              <div>
+                <label>${active.mode === "direct" ? "Full Spoken Command Phrases (comma-separated)" : "Inflected Aliases (comma-separated)"}</label>
+                <input value="${this._escapeHtml((active.standaloneForms || []).join(", "))}" data-ent-edit="${activeIdx}" data-field="standaloneForms" placeholder="${active.mode === "direct" ? "e.g. uprac kuchyňu, povysávaj kuchyňu" : "e.g. spálňovú lampu, lampu v spálni"}" />
+              </div>
             </div>
             ${active.mode === "passive" ? `
               <div>
                 <label>Voice Assist Sensor Response (use {state} for real HA value)</label>
                 <input value="${this._escapeHtml(active.passiveResponseTemplate || "")}" data-ent-edit="${activeIdx}" data-field="passiveResponseTemplate" placeholder="Teplota v spálni je {state} stupňov." />
+              </div>
+            ` : active.mode === "direct" ? `
+              <div class="grid2" style="margin-top:12px;">
+                <div>
+                  <label>Home Assistant Service to Call</label>
+                  <input class="mono" value="${this._escapeHtml(active.directService || this._defaultDirectService((active.entityId || "").split(".")[0] || active.domain))}" data-ent-edit="${activeIdx}" data-field="directService" placeholder="script.turn_on" />
+                </div>
+                <div>
+                  <label>Optional Voice Reply (leave empty for silent)</label>
+                  <input value="${this._escapeHtml(active.customResponse || "")}" data-ent-edit="${activeIdx}" data-field="customResponse" placeholder="Leave empty for silent execution" />
+                </div>
               </div>
             ` : `
               <div style="margin-top:12px;">
@@ -768,7 +882,7 @@ class LexiAssistPanel extends HTMLElement {
                 ${domainActions.map((act) => `
                   <div class="grid2" style="margin-bottom:8px;align-items:center;">
                     <div class="mono muted">${this._escapeHtml(act.service)}</div>
-                    <input value="${this._escapeHtml((active.actionResponses && active.actionResponses[act.service]) || "")}" data-ent-edit="${activeIdx}" data-field="resp:${this._escapeHtml(act.service)}" placeholder="${this._escapeHtml(act.responseTemplate)}" />
+                    <input value="${this._escapeHtml((active.actionResponses && active.actionResponses[act.service]) || "")}" data-ent-edit="${activeIdx}" data-field="resp:${this._escapeHtml(act.service)}" placeholder="${this._escapeHtml(act.responseTemplate || "(Silent — no default reply)")}" />
                   </div>
                 `).join("") || '<div class="muted">No commands configured for domain ' + this._escapeHtml(active.domain) + '. Click "+ Add Command".</div>'}
               </div>
@@ -858,7 +972,7 @@ class LexiAssistPanel extends HTMLElement {
                 <td><strong>${this._escapeHtml(p.phrase)}</strong></td>
                 <td class="mono">${this._escapeHtml(p.entity_id)}</td>
                 <td class="mono">${this._escapeHtml(p.service)}</td>
-                <td>${this._escapeHtml(p.response)}</td>
+                <td>${p.response ? this._escapeHtml(p.response) : '<span class="muted">(silent — no reply)</span>'}</td>
               </tr>`).join("") || '<tr><td colspan="4" class="muted">No combinations generated yet.</td></tr>'}
             </tbody>
           </table>
@@ -888,7 +1002,7 @@ class LexiAssistPanel extends HTMLElement {
               <strong>${r.matched ? "Matched (" + this._escapeHtml(r.match_type) + ")" : "No Local Match"}</strong>
               <span class="mono">${r.latency_ms} ms</span>
             </div>
-            ${r.rendered_speech ? '<div style="font-size:15px;margin-bottom:10px;">Piper Reply: <strong>"' + this._escapeHtml(r.rendered_speech) + '"</strong></div>' : ""}
+            ${r.matched ? (r.rendered_speech ? '<div style="font-size:15px;margin-bottom:10px;">Piper Reply: <strong>"' + this._escapeHtml(r.rendered_speech) + '"</strong></div>' : '<div style="font-size:14px;margin-bottom:10px;" class="muted">Piper Reply: <strong>(Silent — no spoken reply)</strong></div>') : ""}
             <pre>${this._escapeHtml(JSON.stringify(r, null, 2))}</pre>
           </div>
         ` : ""}
@@ -907,10 +1021,11 @@ class LexiAssistPanel extends HTMLElement {
       </div>
       ${services.map((item) => {
         const existing = (ws.actions || []).find((a) => a.service === item.service && (a.domains || []).includes(this._cmdDomain));
+        const replyVal = existing ? (existing.responseTemplate ?? "") : item.defaultReply;
         return `<div class="card" style="padding:12px;">
           <div style="font-weight:600;font-size:13px;margin-bottom:8px;">${item.label} <span class="mono muted">${item.service}</span></div>
           <div style="margin-bottom:8px;"><label>Spoken Aliases (comma-separated)</label><input data-cmd-svc="${item.service}" value="${this._escapeHtml((existing?.phrases || []).join(", "))}" placeholder="e.g. zažni, zasvieť, zapni, rozsvieť" /></div>
-          <div><label>Default Voice Reply</label><input data-cmd-reply="${item.service}" value="${this._escapeHtml(existing?.responseTemplate || item.defaultReply)}" /></div>
+          <div><label>Default Voice Reply (leave empty for silent execution)</label><input data-cmd-reply="${item.service}" value="${this._escapeHtml(replyVal)}" placeholder="Leave empty for no spoken reply (silent)" /></div>
         </div>`;
       }).join("")}
       <div style="text-align:right;margin-top:12px;"><button class="btn" id="saveCmdModalBtn">Save Commands & Rebuild</button></div>
@@ -922,23 +1037,28 @@ class LexiAssistPanel extends HTMLElement {
       <div class="row" style="margin-bottom:14px;"><h2 style="margin:0;font-size:16px;">Add Home Assistant Entity</h2><button class="btn btn-sec" id="closeModalBtn">Close</button></div>
       <div style="margin-bottom:12px;">
         <label>Search your ${totalHaCount} live Home Assistant entities</label>
-        <input id="entSearchInput" value="${this._escapeHtml(this._entSearch)}" placeholder="Start typing e.g. light.pc_lamp, switch., sensor.bedroom..." />
+        <input id="entSearchInput" value="${this._escapeHtml(this._entSearch)}" placeholder="Start typing e.g. light.pc_lamp, script.vacuum_kitchen, sensor.bedroom..." />
         <div class="sugg" id="entSuggestionsBox"></div>
       </div>
       <div style="margin-bottom:12px;">
         <label>Mode</label>
         <select id="entModeSel">
-          <option value="active" ${this._entMode === "active" ? "selected" : ""}>Active Control (Command + Entity)</option>
+          <option value="active" ${this._entMode === "active" ? "selected" : ""}>Active Control (Domain Verb + Entity Alias)</option>
+          <option value="direct" ${this._entMode === "direct" ? "selected" : ""}>Direct Full Phrase (Script / Scene / Custom Command)</option>
           <option value="passive" ${this._entMode === "passive" ? "selected" : ""}>Passive Sensor (Direct spoken reply with {state})</option>
         </select>
       </div>
+      <div id="entDirectSvcWrap" style="margin-bottom:12px;display:${this._entMode === "direct" ? "block" : "none"};">
+        <label>Home Assistant Service to Call</label>
+        <input id="entDirectSvcInput" class="mono" value="${this._escapeHtml(this._entDirectService)}" placeholder="script.turn_on" />
+      </div>
       <div style="margin-bottom:12px;">
-        <label>Inflected Spoken Aliases (comma-separated)</label>
-        <input id="entAliasInput" value="${this._escapeHtml(this._entAliases)}" placeholder="e.g. spálňovú lampu, lampu v spálni" />
+        <label id="entAliasLabel">${this._entMode === "direct" ? "Full Spoken Command Phrases (comma-separated, exact sentence)" : this._entMode === "passive" ? "Passive Trigger Phrases (comma-separated, no verb needed)" : "Inflected Spoken Aliases (comma-separated)"}</label>
+        <input id="entAliasInput" value="${this._escapeHtml(this._entAliases)}" placeholder="${this._entMode === "direct" ? "e.g. uprac kuchyňu, povysávaj kuchyňu" : this._entMode === "passive" ? "e.g. teplota v spálni, teplotu v spálni" : "e.g. spálňovú lampu, lampu v spálni"}" />
       </div>
       <div style="margin-bottom:14px;">
-        <label id="entRespLabel">${this._entMode === "passive" ? "Voice Assist Response (use {state} for live HA sensor value)" : "Optional Custom Spoken Response"}</label>
-        <input id="entRespInput" value="${this._escapeHtml(this._entResponse)}" placeholder="${this._entMode === "passive" ? "Teplota v spálni je {state} stupňov." : "Zapínam spálňovú lampu."}" />
+        <label id="entRespLabel">${this._entMode === "passive" ? "Voice Assist Response (use {state} for live HA sensor value)" : "Optional Voice Reply (leave empty for silent execution)"}</label>
+        <input id="entRespInput" value="${this._escapeHtml(this._entResponse)}" placeholder="${this._entMode === "passive" ? "Teplota v spálni je {state} stupňov." : "Leave empty for silent execution (e.g. Upratujem kuchyňu.)"}" />
       </div>
       <div style="text-align:right;"><button class="btn" id="saveEntModalBtn">Save Entity & Rebuild</button></div>
     </div></div>`;

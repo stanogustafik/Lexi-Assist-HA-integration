@@ -101,7 +101,7 @@ class LexiAssistConversationEntity(conversation.ConversationEntity):
                     )
 
             response = intent.IntentResponse(language=user_input.language)
-            response.async_set_speech(speech)
+            response.async_set_speech(speech.strip())
             return conversation.ConversationResult(
                 response=response,
                 conversation_id=user_input.conversation_id,

@@ -31,9 +31,11 @@ Home Assistant's built-in voice assistant works well in English, where nouns rar
   - `lock.unlock` → *odomkni, otvor*
   - `cover.close_cover` → *zatvor, zavri, zatiahni*
 - **Inflected Entity Aliases (Live HA Autocomplete):** Pick any real entity directly from your Home Assistant installation (synced live from `hass.states` and Area/Entity Registries) and assign the exact inflected forms you naturally say (e.g. `light.pc_lamp_zb` → *spálňovú lampu, lampu v spálni*; `switch.christmas_tree` → *vianočný stromček, stromček*).
-- **Active Controls & Passive Sensors:**
-  - **Active Control:** Combines your domain verbs with your entity aliases (`action + entity`) to call real Home Assistant services and speak a custom confirmation reply.
+- **Active Controls, Direct Full-Phrase Scripts & Passive Sensors:**
+  - **Active Control:** Combines your domain verbs with your entity aliases (`action + entity`) to call real Home Assistant services and speak an optional confirmation reply (or stay silent if left empty).
+  - **Direct Full Phrase (Scripts, Scenes & Sequences):** Assign complete natural sentences directly to any script, scene, button, or entity without needing a separate domain verb (e.g. `script.vacuum_kitchen` → *"uprac kuchyňu"*, *"povysávaj kuchyňu"*).
   - **Passive Sensor:** Triggers directly from the sensor's spoken phrase **without needing a verb** (e.g. saying *"Teplota v spálni"* immediately reads the live state of `sensor.bedroom_temperature` and replies *"Teplota v spálni je 21.4 stupňov."*).
+- **Non-Destructive Updates:** All user-configured commands, entities, and voice responses are stored permanently in Home Assistant's `.storage/lexi_assist_workspace` and are always preserved across HACS updates.
 - **Native Home Assistant Sidebar Panel:** Add, edit, remove, and test phrases anytime directly inside Home Assistant's sidebar — changes take effect immediately with **zero Home Assistant restarts**.
 
 ---
@@ -77,12 +79,12 @@ LexiAssist declares `MATCH_ALL` language support and full Unicode normalization,
 
 ### Option A: Install via HACS (Recommended)
 
-[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=stanogustafik&repository=Lexi-Assist-HA-integration&category=integration)
+[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=stanogustafik&repository=LexiAssist-HA-integration&category=integration)
 
 Or manually in HACS:
 1. In Home Assistant, open **HACS → Integrations**.
 2. Click the **⋮** menu in the top-right corner and select **Custom repositories**.
-3. Paste `https://github.com/stanogustafik/Lexi-Assist-HA-integration`, choose category **Integration**, and click **Add**.
+3. Paste `https://github.com/stanogustafik/LexiAssist-HA-integration`, choose category **Integration**, and click **Add**.
 4. Find **LexiAssist Voice Lexicon** in HACS, click **Download**, and **Restart Home Assistant**.
 
 ### Option B: Manual Installation

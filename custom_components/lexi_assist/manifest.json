@@ -11,9 +11,9 @@
     "panel_custom",
     "websocket_api"
   ],
-  "documentation": "https://github.com/stanogustafik/Lexi-Assist-HA-integration",
+  "documentation": "https://github.com/stanogustafik/LexiAssist-HA-integration",
   "iot_class": "local_push",
-  "issue_tracker": "https://github.com/stanogustafik/Lexi-Assist-HA-integration/issues",
+  "issue_tracker": "https://github.com/stanogustafik/LexiAssist-HA-integration/issues",
   "requirements": [],
-  "version": "1.2.0"
+  "version": "1.2.2"
 }

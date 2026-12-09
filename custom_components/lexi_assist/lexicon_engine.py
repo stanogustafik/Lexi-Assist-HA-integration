@@ -66,10 +66,32 @@ def extract_numeric_slot(
     return num_value, stripped
 
 
+def _default_direct_service(domain: str) -> str:
+    """Return the default Home Assistant service for a direct-phrase entity."""
+    dom = (domain or "").lower().strip()
+    if dom == "script":
+        return "script.turn_on"
+    if dom == "scene":
+        return "scene.turn_on"
+    if dom == "button":
+        return "button.press"
+    if dom == "input_button":
+        return "input_button.press"
+    if dom == "automation":
+        return "automation.trigger"
+    if dom == "vacuum":
+        return "vacuum.start"
+    if not dom or dom == "custom":
+        return "homeassistant.turn_on"
+    return f"{dom}.turn_on"
+
+
 def _resolve_response_template(
     entity: dict[str, Any], action: dict[str, Any] | None
 ) -> str:
     mode = entity.get("mode", "active")
+    if mode == "direct":
+        return str(entity.get("customResponse") or "").strip()
     if mode == "passive":
         tpl = (entity.get("passiveResponseTemplate") or "").strip()
         if tpl:
@@ -86,7 +108,9 @@ def _resolve_response_template(
             return overrides[svc].strip()
     if (entity.get("customResponse") or "").strip():
         return entity["customResponse"].strip()
-    return (action or {}).get("responseTemplate", "OK.")
+    if action is not None:
+        return str(action.get("responseTemplate") or "").strip()
+    return ""
 
 
 @dataclass(slots=True)
@@ -160,14 +184,31 @@ class LexiconEngine:
             if not key:
                 return
 
+            is_direct = entity.get("mode") == "direct"
             is_passive = entity.get("mode") == "passive"
-            action_id = action["id"] if action else "passive-direct"
-            service = (action or {}).get("service", "sensor.read")
+            raw_prefix = (
+                entity["entityId"].split(".", 1)[0]
+                if "." in entity["entityId"]
+                else entity.get("domain", "custom")
+            )
+            action_id = (
+                action["id"]
+                if action
+                else ("direct-custom" if is_direct else "passive-direct")
+            )
+            if action:
+                service = action.get("service", "sensor.read")
+            elif is_direct:
+                service = (entity.get("directService") or "").strip() or _default_direct_service(
+                    raw_prefix
+                )
+            else:
+                service = "sensor.read"
             if service == "light.turn_on_brightness":
                 service = "light.turn_on"
             intent_type = (
                 "query"
-                if (is_passive or (action or {}).get("intentType") == "query")
+                if (is_passive or (not is_direct and (action or {}).get("intentType") == "query"))
                 else "service"
             )
             req_num = bool((action or {}).get("requiresNumber", False))
@@ -181,7 +222,9 @@ class LexiconEngine:
                 key=key,
                 phrase=clean,
                 action_id=action_id,
-                action_name=(action or {}).get("name", "Passive Sensor"),
+                action_name=(action or {}).get(
+                    "name", "Direct Command" if is_direct else "Passive Sensor"
+                ),
                 entity_id=entity["entityId"],
                 entity_friendly_name=entity.get("friendlyName", entity["entityId"]),
                 spoken_label=entity.get("spokenLabel")
@@ -218,7 +261,15 @@ class LexiconEngine:
                 f.strip() for f in entity.get("standaloneForms", []) if f.strip()
             ]
             domain = entity.get("domain", "custom")
+            is_direct = entity.get("mode") == "direct"
             is_passive = entity.get("mode") == "passive"
+
+            if is_direct:
+                for standalone in standalone_forms:
+                    register(standalone, None, entity)
+                for noun in noun_forms:
+                    register(noun, None, entity)
+                continue
 
             if is_passive:
                 for standalone in standalone_forms:
