@@ -1,0 +1,19 @@
+{
+  "domain": "lexi_assist",
+  "name": "LexiAssist Voice Lexicon",
+  "codeowners": [
+    "@stanogustafik"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "conversation",
+    "frontend",
+    "panel_custom",
+    "websocket_api"
+  ],
+  "documentation": "https://github.com/stanogustafik/Lexi-Assist-HA-integration",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/stanogustafik/Lexi-Assist-HA-integration/issues",
+  "requirements": [],
+  "version": "1.2.0"
+}

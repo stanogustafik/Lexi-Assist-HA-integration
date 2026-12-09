@@ -1,0 +1,465 @@
+"""Ultra-fast local Cartesian phrase generator & matcher for inflected languages."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from difflib import SequenceMatcher
+import json
+import re
+import time
+from typing import Any
+import unicodedata
+
+
+def normalize_text(text: str, fold_diacritics: bool = True) -> str:
+    """Normalize text for O(1) lookup, optionally folding diacritics."""
+    value = text.lower().strip()
+    if fold_diacritics:
+        value = unicodedata.normalize("NFD", value)
+        value = "".join(ch for ch in value if unicodedata.category(ch) != "Mn")
+    value = re.sub(r"[^\w\s.,%-]", " ", value, flags=re.UNICODE)
+    value = re.sub(r"(\d),(\d)", r"\1.\2", value)
+    value = value.replace(",", " ")
+    return re.sub(r"\s+", " ", value).strip()
+
+
+def strip_fillers(normalized: str, filler_words: list[str], fold_diacritics: bool) -> str:
+    """Remove polite / filler words so natural speech still hits the exact index."""
+    if not filler_words:
+        return normalized
+    cleaned_fillers = sorted(
+        {normalize_text(w, fold_diacritics) for w in filler_words if w.strip()},
+        key=len,
+        reverse=True,
+    )
+    result = f" {normalized} "
+    for filler in cleaned_fillers:
+        if not filler:
+            continue
+        pattern = r"\s" + re.escape(filler) + r"(?=\s)"
+        result = re.sub(pattern, " ", result)
+    return re.sub(r"\s+", " ", result).strip()
+
+
+def extract_numeric_slot(
+    normalized: str, suffixes: list[str], fold_diacritics: bool
+) -> tuple[float | int | None, str]:
+    """Extract a numeric value (e.g. brightness %, temperature) and strip unit suffixes."""
+    match = re.search(r"(?:^|\s)(-?\d+(?:\.\d+)?)(?:\s*%|\s|$)", normalized)
+    if not match:
+        return None, normalized
+    num_value: float | int = float(match.group(1))
+    if isinstance(num_value, float) and num_value.is_integer():
+        num_value = int(num_value)
+    stripped = (
+        normalized[: match.start()] + " " + normalized[match.end() :]
+    ).replace("%", " ")
+    stripped = re.sub(r"\s+", " ", stripped).strip()
+
+    norm_suffixes = [
+        normalize_text(s, fold_diacritics)
+        for s in suffixes
+        if s.strip() and s.strip() != "%"
+    ]
+    if norm_suffixes:
+        stripped = strip_fillers(stripped, norm_suffixes, False)
+    return num_value, stripped
+
+
+def _resolve_response_template(
+    entity: dict[str, Any], action: dict[str, Any] | None
+) -> str:
+    mode = entity.get("mode", "active")
+    if mode == "passive":
+        tpl = (entity.get("passiveResponseTemplate") or "").strip()
+        if tpl:
+            return tpl
+        if action and action.get("responseTemplate"):
+            return action["responseTemplate"]
+        label = entity.get("spokenLabel") or entity.get("friendlyName") or entity["entityId"]
+        return f"{label}: {{state}}"
+
+    if action:
+        overrides = entity.get("actionResponses") or {}
+        svc = action.get("service", "")
+        if overrides.get(svc, "").strip():
+            return overrides[svc].strip()
+    if (entity.get("customResponse") or "").strip():
+        return entity["customResponse"].strip()
+    return (action or {}).get("responseTemplate", "OK.")
+
+
+@dataclass(slots=True)
+class PhraseEntry:
+    """Single compiled phrase entry pointing directly to a Home Assistant service or sensor."""
+
+    key: str
+    phrase: str
+    action_id: str
+    action_name: str
+    entity_id: str
+    entity_friendly_name: str
+    spoken_label: str
+    domain: str
+    service: str
+    service_data_template: str
+    response_template: str
+    intent_type: str
+    requires_number: bool
+
+
+class LexiconEngine:
+    """In-memory O(1) voice command engine supporting Active controls and Passive sensors."""
+
+    def __init__(self, workspace: dict[str, Any]) -> None:
+        self.workspace: dict[str, Any] = workspace
+        self.phrases: list[PhraseEntry] = []
+        self.exact_map: dict[str, PhraseEntry] = {}
+        self.number_map: dict[str, PhraseEntry] = {}
+        self.collisions: list[dict[str, Any]] = []
+        self.phrase_count: int = 0
+        self.build_time_ms: float = 0.0
+        self.rebuild(workspace)
+
+    def rebuild(self, workspace: dict[str, Any]) -> None:
+        """Compile all Active (action + entity) and Passive (direct sensor) combinations."""
+        t0 = time.perf_counter()
+        self.workspace = workspace
+        settings = workspace.get("settings", {})
+        fold = bool(settings.get("foldDiacritics", True))
+        word_orders = set(
+            settings.get(
+                "wordOrders",
+                [
+                    "{action} {entity}",
+                    "{entity} {action}",
+                    "{action} {entity} {area}",
+                    "{action} {area} {entity}",
+                    "{area} {action} {entity}",
+                ],
+            )
+        )
+
+        area_map = {a["id"]: a for a in workspace.get("areas", [])}
+        entities = [e for e in workspace.get("entities", []) if e.get("enabled", True)]
+        actions = [a for a in workspace.get("actions", []) if a.get("enabled", True)]
+
+        phrases: list[PhraseEntry] = []
+        exact_map: dict[str, PhraseEntry] = {}
+        number_map: dict[str, PhraseEntry] = {}
+        collision_buckets: dict[str, list[dict[str, str]]] = {}
+        seen_tokens: set[str] = set()
+
+        def register(
+            raw_phrase: str, action: dict[str, Any] | None, entity: dict[str, Any]
+        ) -> None:
+            clean = re.sub(r"\s+", " ", raw_phrase).strip()
+            if not clean:
+                return
+            key = normalize_text(clean, fold)
+            if not key:
+                return
+
+            is_passive = entity.get("mode") == "passive"
+            action_id = action["id"] if action else "passive-direct"
+            service = (action or {}).get("service", "sensor.read")
+            if service == "light.turn_on_brightness":
+                service = "light.turn_on"
+            intent_type = (
+                "query"
+                if (is_passive or (action or {}).get("intentType") == "query")
+                else "service"
+            )
+            req_num = bool((action or {}).get("requiresNumber", False))
+
+            token = f"{'N' if req_num else 'E'}:{key}|{entity['entityId']}|{service}"
+            if token in seen_tokens:
+                return
+            seen_tokens.add(token)
+
+            entry = PhraseEntry(
+                key=key,
+                phrase=clean,
+                action_id=action_id,
+                action_name=(action or {}).get("name", "Passive Sensor"),
+                entity_id=entity["entityId"],
+                entity_friendly_name=entity.get("friendlyName", entity["entityId"]),
+                spoken_label=entity.get("spokenLabel")
+                or entity.get("friendlyName", entity["entityId"]),
+                domain=entity.get("domain", "custom"),
+                service=service,
+                service_data_template=(action or {}).get("serviceDataTemplate", "{}"),
+                response_template=_resolve_response_template(entity, action),
+                intent_type=intent_type,
+                requires_number=req_num,
+            )
+            phrases.append(entry)
+
+            target = number_map if req_num else exact_map
+            existing = target.get(key)
+            if existing is None:
+                target[key] = entry
+            elif existing.entity_id != entry.entity_id or existing.service != entry.service:
+                bucket = collision_buckets.setdefault(
+                    key,
+                    [{"entityId": existing.entity_id, "service": existing.service}],
+                )
+                collision_item = {"entityId": entry.entity_id, "service": entry.service}
+                if collision_item not in bucket:
+                    bucket.append(collision_item)
+
+        for entity in entities:
+            area = area_map.get(entity.get("areaId")) if entity.get("areaId") else None
+            area_forms = [
+                f.strip() for f in (area.get("forms", []) if area else []) if f.strip()
+            ]
+            noun_forms = [f.strip() for f in entity.get("forms", []) if f.strip()]
+            standalone_forms = [
+                f.strip() for f in entity.get("standaloneForms", []) if f.strip()
+            ]
+            domain = entity.get("domain", "custom")
+            is_passive = entity.get("mode") == "passive"
+
+            if is_passive:
+                for standalone in standalone_forms:
+                    register(standalone, None, entity)
+                for noun in noun_forms:
+                    if area_forms:
+                        for af in area_forms:
+                            register(f"{noun} {af}", None, entity)
+                    else:
+                        register(noun, None, entity)
+
+            for action in actions:
+                if domain not in action.get("domains", []):
+                    continue
+                if is_passive and action.get("intentType") != "query":
+                    continue
+                if not is_passive and action.get("intentType") == "query":
+                    continue
+
+                for verb in action.get("phrases", []):
+                    clean_verb = verb.strip()
+                    if not clean_verb:
+                        continue
+
+                    for standalone in standalone_forms:
+                        if "{action} {entity}" in word_orders:
+                            register(f"{clean_verb} {standalone}", action, entity)
+                        if not is_passive and "{entity} {action}" in word_orders:
+                            register(f"{standalone} {clean_verb}", action, entity)
+
+                    if area_forms and noun_forms:
+                        for noun in noun_forms:
+                            for area_form in area_forms:
+                                if "{action} {entity} {area}" in word_orders:
+                                    register(
+                                        f"{clean_verb} {noun} {area_form}", action, entity
+                                    )
+                                if "{action} {area} {entity}" in word_orders:
+                                    register(
+                                        f"{clean_verb} {area_form} {noun}", action, entity
+                                    )
+                                if "{area} {action} {entity}" in word_orders:
+                                    register(
+                                        f"{area_form} {clean_verb} {noun}", action, entity
+                                    )
+                    elif not area_forms and noun_forms:
+                        for noun in noun_forms:
+                            if "{action} {entity}" in word_orders:
+                                register(f"{clean_verb} {noun}", action, entity)
+                            if not is_passive and "{entity} {action}" in word_orders:
+                                register(f"{noun} {clean_verb}", action, entity)
+
+        self.phrases = phrases
+        self.exact_map = exact_map
+        self.number_map = number_map
+        self.phrase_count = len(phrases)
+        self.collisions = [{"key": k, "targets": v} for k, v in collision_buckets.items()]
+        self.build_time_ms = round((time.perf_counter() - t0) * 1000, 2)
+
+    def render_automations_yaml(self) -> str:
+        """Render native Home Assistant trigger:conversation automations YAML."""
+        groups: dict[str, dict[str, Any]] = {}
+        for item in self.phrases:
+            gkey = f"{item.entity_id}::{'passive' if item.intent_type == 'query' else item.service}::{'num' if item.requires_number else 'exact'}"
+            grp = groups.setdefault(
+                gkey,
+                {
+                    "entity_id": item.entity_id,
+                    "friendly": item.entity_friendly_name,
+                    "spoken_label": item.spoken_label,
+                    "service": item.service,
+                    "intent_type": item.intent_type,
+                    "requires_number": item.requires_number,
+                    "response_template": item.response_template,
+                    "commands": [],
+                },
+            )
+            cmd = f"{item.phrase} {{value}}" if item.requires_number else item.phrase
+            if cmd not in grp["commands"]:
+                grp["commands"].append(cmd)
+
+        lines = [
+            "# Auto-generated by LexiAssist",
+            "# Include in configuration.yaml: automation lexi_assist: !include lexi_assist_automations.yaml",
+            "",
+        ]
+        for grp in groups.values():
+            raw_id = re.sub(
+                r"[^a-z0-9]+", "_", f"lexi_assist_{grp['entity_id']}_{grp['service']}"
+            ).strip("_")
+            alias = f"LexiAssist: {grp['entity_id']} ({'Passive Reply' if grp['intent_type'] == 'query' else grp['service']})"
+            lines.append(f'- id: "{raw_id}"')
+            lines.append(f'  alias: "{alias}"')
+            lines.append("  mode: parallel")
+            lines.append("  triggers:")
+            lines.append("    - trigger: conversation")
+            lines.append("      command:")
+            for cmd in grp["commands"]:
+                escaped = cmd.replace('"', '\"')
+                lines.append(f'        - "{escaped}"')
+            lines.append("  actions:")
+            if grp["intent_type"] == "query":
+                reply = (
+                    grp["response_template"]
+                    .replace("{spoken_label}", grp["spoken_label"])
+                    .replace("{state}", f"{{{{ states('{grp['entity_id']}') }}}}")
+                    .replace('"', '\"')
+                )
+                lines.append(f'    - set_conversation_response: "{reply}"')
+            else:
+                lines.append(f"    - action: {grp['service']}")
+                lines.append("      target:")
+                lines.append(f"        entity_id: {grp['entity_id']}")
+                reply = (
+                    grp["response_template"]
+                    .replace("{spoken_label}", grp["spoken_label"])
+                    .replace("{number}", "{{ trigger.slots.value }}")
+                    .replace('"', '\"')
+                )
+                lines.append(f'    - set_conversation_response: "{reply}"')
+            lines.append("")
+        return "\n".join(lines)
+
+    def _build_service_payload(
+        self, entry: PhraseEntry, number_val: float | int | None
+    ) -> dict[str, Any] | None:
+        if entry.intent_type == "query":
+            return None
+        svc_domain, svc_name = (
+            entry.service.split(".", 1)
+            if "." in entry.service
+            else (entry.domain, entry.service)
+        )
+        raw_tpl = entry.service_data_template or "{}"
+        replaced = raw_tpl.replace(
+            '"{number}"', str(number_val if number_val is not None else 0)
+        )
+        try:
+            data = json.loads(replaced)
+            if not isinstance(data, dict):
+                data = {}
+        except json.JSONDecodeError:
+            data = {}
+        return {
+            "domain": svc_domain,
+            "service": svc_name,
+            "target": {"entity_id": entry.entity_id},
+            "data": data,
+        }
+
+    def match(self, raw_text: str) -> dict[str, Any]:
+        """Match spoken input in <1ms using O(1) lookup, numeric slot extraction, and optional fuzzy fallback."""
+        t0 = time.perf_counter()
+        settings = self.workspace.get("settings", {})
+        fold = bool(settings.get("foldDiacritics", True))
+        fillers = settings.get("fillerWords", [])
+        enable_fuzzy = bool(settings.get("enableFuzzyFallback", True))
+        fuzzy_threshold = float(settings.get("fuzzyThreshold", 0.85))
+
+        normalized = normalize_text(raw_text, fold)
+        if not normalized:
+            return {"matched": False, "match_type": "fallback", "latency_ms": 0.0}
+
+        if hit := self.exact_map.get(normalized):
+            return self._result(hit, "exact", 1.0, None, normalized, t0)
+
+        stripped = strip_fillers(normalized, fillers, fold)
+        if stripped and stripped != normalized:
+            if hit := self.exact_map.get(stripped):
+                return self._result(hit, "filler_stripped", 0.99, None, stripped, t0)
+
+        all_suffixes = [
+            s
+            for a in self.workspace.get("actions", [])
+            for s in a.get("numberSuffixes", [])
+        ]
+        num_val, num_stripped = extract_numeric_slot(
+            stripped or normalized, all_suffixes, fold
+        )
+        if num_val is not None:
+            cleaned_num = strip_fillers(num_stripped, fillers, fold)
+            hit = self.number_map.get(num_stripped) or self.number_map.get(cleaned_num)
+            if hit:
+                return self._result(
+                    hit, "number_slot", 0.98, num_val, cleaned_num or num_stripped, t0
+                )
+
+        if enable_fuzzy:
+            query = (
+                strip_fillers(num_stripped, fillers, fold)
+                if num_val is not None
+                else (stripped or normalized)
+            )
+            pool = self.number_map if num_val is not None else self.exact_map
+            best_score = 0.0
+            best_entry: PhraseEntry | None = None
+            q_len = len(query)
+            for key, entry in pool.items():
+                if abs(len(key) - q_len) > max(6, int(q_len * 0.35)):
+                    continue
+                score = SequenceMatcher(None, query, key).ratio()
+                if score > best_score:
+                    best_score = score
+                    best_entry = entry
+
+            if best_entry is not None and best_score >= fuzzy_threshold:
+                return self._result(
+                    best_entry, "fuzzy", round(best_score, 3), num_val, query, t0
+                )
+
+        return {
+            "matched": False,
+            "match_type": "fallback",
+            "confidence": 0.0,
+            "normalized_input": stripped or normalized,
+            "latency_ms": round((time.perf_counter() - t0) * 1000, 3),
+        }
+
+    def _result(
+        self,
+        entry: PhraseEntry,
+        match_type: str,
+        confidence: float,
+        number_val: float | int | None,
+        normalized_input: str,
+        t0: float,
+    ) -> dict[str, Any]:
+        return {
+            "matched": True,
+            "match_type": match_type,
+            "confidence": confidence,
+            "normalized_input": normalized_input,
+            "extracted_number": number_val,
+            "entry": {
+                "phrase": entry.phrase,
+                "entity_id": entry.entity_id,
+                "spoken_label": entry.spoken_label,
+                "action_name": entry.action_name,
+                "intent_type": entry.intent_type,
+                "response_template": entry.response_template,
+            },
+            "service_call": self._build_service_payload(entry, number_val),
+            "latency_ms": round((time.perf_counter() - t0) * 1000, 3),
+        }

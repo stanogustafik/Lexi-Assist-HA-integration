@@ -1,0 +1,235 @@
+{
+  "settings": {
+    "languageCode": "sk",
+    "languageName": "Slovak (Slovenčina)",
+    "sidebarTitle": "LexiAssist",
+    "sidebarIcon": "mdi:microphone-message",
+    "foldDiacritics": true,
+    "enableFuzzyFallback": true,
+    "fuzzyThreshold": 0.85,
+    "fallbackAgentId": "",
+    "fillerWords": [
+      "prosím",
+      "prosím ťa",
+      "mi",
+      "teraz",
+      "hneď",
+      "môžeš",
+      "skús",
+      "na",
+      "do"
+    ],
+    "wordOrders": [
+      "{action} {entity}",
+      "{entity} {action}",
+      "{action} {entity} {area}",
+      "{action} {area} {entity}",
+      "{area} {action} {entity}"
+    ],
+    "unknownResponse": "Prepáč, tento príkaz nemám v slovníku."
+  },
+  "areas": [],
+  "entities": [],
+  "actions": [
+    {
+      "id": "act-light-on",
+      "name": "Light Turn On",
+      "intentType": "service",
+      "service": "light.turn_on",
+      "serviceDataTemplate": "{}",
+      "domains": [
+        "light"
+      ],
+      "phrases": [
+        "zažni",
+        "zapni"
+      ],
+      "requiresNumber": false,
+      "numberSuffixes": [],
+      "responseTemplate": "Zapínam {spoken_label}.",
+      "enabled": true
+    },
+    {
+      "id": "act-light-off",
+      "name": "Light Turn Off",
+      "intentType": "service",
+      "service": "light.turn_off",
+      "serviceDataTemplate": "{}",
+      "domains": [
+        "light"
+      ],
+      "phrases": [
+        "zhasni",
+        "vypni"
+      ],
+      "requiresNumber": false,
+      "numberSuffixes": [],
+      "responseTemplate": "Zhasínam {spoken_label}.",
+      "enabled": true
+    },
+    {
+      "id": "act-switch-on",
+      "name": "Switch Turn On",
+      "intentType": "service",
+      "service": "switch.turn_on",
+      "serviceDataTemplate": "{}",
+      "domains": [
+        "switch"
+      ],
+      "phrases": [
+        "zapni",
+        "pusti"
+      ],
+      "requiresNumber": false,
+      "numberSuffixes": [],
+      "responseTemplate": "Zapínam {spoken_label}.",
+      "enabled": true
+    },
+    {
+      "id": "act-switch-off",
+      "name": "Switch Turn Off",
+      "intentType": "service",
+      "service": "switch.turn_off",
+      "serviceDataTemplate": "{}",
+      "domains": [
+        "switch"
+      ],
+      "phrases": [
+        "vypni",
+        "zastav"
+      ],
+      "requiresNumber": false,
+      "numberSuffixes": [],
+      "responseTemplate": "Vypínam {spoken_label}.",
+      "enabled": true
+    },
+    {
+      "id": "act-lock-lock",
+      "name": "Lock",
+      "intentType": "service",
+      "service": "lock.lock",
+      "serviceDataTemplate": "{}",
+      "domains": [
+        "lock"
+      ],
+      "phrases": [
+        "zamkni"
+      ],
+      "requiresNumber": false,
+      "numberSuffixes": [],
+      "responseTemplate": "Zamykám {spoken_label}.",
+      "enabled": true
+    },
+    {
+      "id": "act-lock-unlock",
+      "name": "Unlock",
+      "intentType": "service",
+      "service": "lock.unlock",
+      "serviceDataTemplate": "{}",
+      "domains": [
+        "lock"
+      ],
+      "phrases": [
+        "odomkni",
+        "otvor"
+      ],
+      "requiresNumber": false,
+      "numberSuffixes": [],
+      "responseTemplate": "Odomykám {spoken_label}.",
+      "enabled": true
+    },
+    {
+      "id": "act-cover-open",
+      "name": "Open Cover",
+      "intentType": "service",
+      "service": "cover.open_cover",
+      "serviceDataTemplate": "{}",
+      "domains": [
+        "cover"
+      ],
+      "phrases": [
+        "otvor",
+        "vytiahni"
+      ],
+      "requiresNumber": false,
+      "numberSuffixes": [],
+      "responseTemplate": "Otváram {spoken_label}.",
+      "enabled": true
+    },
+    {
+      "id": "act-cover-close",
+      "name": "Close Cover",
+      "intentType": "service",
+      "service": "cover.close_cover",
+      "serviceDataTemplate": "{}",
+      "domains": [
+        "cover"
+      ],
+      "phrases": [
+        "zatvor",
+        "zavri",
+        "zatiahni",
+        "stiahni"
+      ],
+      "requiresNumber": false,
+      "numberSuffixes": [],
+      "responseTemplate": "Zatváram {spoken_label}.",
+      "enabled": true
+    },
+    {
+      "id": "act-cover-stop",
+      "name": "Stop Cover",
+      "intentType": "service",
+      "service": "cover.stop_cover",
+      "serviceDataTemplate": "{}",
+      "domains": [
+        "cover"
+      ],
+      "phrases": [
+        "zastav",
+        "stop"
+      ],
+      "requiresNumber": false,
+      "numberSuffixes": [],
+      "responseTemplate": "Zastavujem {spoken_label}.",
+      "enabled": true
+    },
+    {
+      "id": "act-sensor-query",
+      "name": "Sensor Query Prefix (Optional)",
+      "intentType": "query",
+      "service": "sensor.read",
+      "serviceDataTemplate": "{}",
+      "domains": [
+        "sensor",
+        "binary_sensor"
+      ],
+      "phrases": [
+        "aká je",
+        "koľko je",
+        "povedz mi"
+      ],
+      "requiresNumber": false,
+      "numberSuffixes": [],
+      "responseTemplate": "{spoken_label} je {state}.",
+      "enabled": true
+    },
+    {
+      "id": "act-binary_sensor-1796836479286-3rs",
+      "name": "Check Binary Sensor (Optional Prefix)",
+      "intentType": "query",
+      "service": "binary_sensor.read",
+      "serviceDataTemplate": "{}",
+      "domains": [
+        "binary_sensor"
+      ],
+      "phrases": [
+        "aký je stav"
+      ],
+      "requiresNumber": false,
+      "numberSuffixes": [],
+      "responseTemplate": "{spoken_label} je {state}.",
+      "enabled": true
+    }
+  ]
+}
