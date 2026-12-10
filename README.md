@@ -80,12 +80,12 @@ LexiAssist declares `MATCH_ALL` language support and full Unicode normalization,
 
 ### Option A: Install via HACS (Recommended)
 
-[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=stanogustafik&repository=LexiAssist-HA-integration&category=integration)
+[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=stanogustafik&repository=Lexi-Assist-HA-integration&category=integration)
 
 Or manually in HACS:
 1. In Home Assistant, open **HACS → Integrations**.
 2. Click the **⋮** menu in the top-right corner and select **Custom repositories**.
-3. Paste `https://github.com/stanogustafik/LexiAssist-HA-integration`, choose category **Integration**, and click **Add**.
+3. Paste `https://github.com/stanogustafik/Lexi-Assist-HA-integration`, choose category **Integration**, and click **Add**.
 4. Find **LexiAssist Voice Lexicon** in HACS, click **Download**, and **Restart Home Assistant**.
 
 ### Option B: Manual Installation
