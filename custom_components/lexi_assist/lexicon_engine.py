@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 import json
 import re
@@ -130,6 +130,7 @@ class PhraseEntry:
     response_template: str
     intent_type: str
     requires_number: bool
+    entity_ids: list[str] = field(default_factory=list)
 
 
 class LexiconEngine:
@@ -235,6 +236,7 @@ class LexiconEngine:
                 response_template=_resolve_response_template(entity, action),
                 intent_type=intent_type,
                 requires_number=req_num,
+                entity_ids=[entity["entityId"]],
             )
             phrases.append(entry)
 
@@ -322,6 +324,71 @@ class LexiconEngine:
                             if not is_passive and "{entity} {action}" in word_orders:
                                 register(f"{noun} {clean_verb}", action, entity)
 
+        for grp in workspace.get("groupCommands", []):
+            if not grp.get("enabled", True):
+                continue
+            raw_ids = [
+                str(eid).strip()
+                for eid in (grp.get("entityIds") or [])
+                if str(eid).strip()
+            ]
+            entity_ids = list(dict.fromkeys(raw_ids))
+            if not entity_ids:
+                continue
+            service = str(grp.get("service") or "light.turn_off").strip()
+            dom = "switch" if service.startswith("switch.") else "light"
+            grp_id = str(grp.get("id") or "grp")
+            grp_phrases = [
+                str(p).strip() for p in (grp.get("phrases") or []) if str(p).strip()
+            ]
+            grp_name = str(
+                grp.get("name") or (grp_phrases[0] if grp_phrases else "Group Command")
+            ).strip()
+            reply = str(grp.get("responseTemplate") or "").strip()
+            joined_ids = ", ".join(entity_ids)
+
+            for raw_phrase in grp_phrases:
+                clean = re.sub(r"\s+", " ", raw_phrase).strip()
+                if not clean:
+                    continue
+                key = normalize_text(clean, fold)
+                if not key:
+                    continue
+                token = f"G:{key}|{joined_ids}|{service}"
+                if token in seen_tokens:
+                    continue
+                seen_tokens.add(token)
+
+                entry = PhraseEntry(
+                    key=key,
+                    phrase=clean,
+                    action_id=grp_id,
+                    action_name=grp_name,
+                    entity_id=joined_ids,
+                    entity_friendly_name=grp_name,
+                    spoken_label=grp_name,
+                    domain=dom,
+                    service=service,
+                    service_data_template="{}",
+                    response_template=reply,
+                    intent_type="service",
+                    requires_number=False,
+                    entity_ids=entity_ids,
+                )
+                phrases.append(entry)
+
+                existing = exact_map.get(key)
+                if existing is None:
+                    exact_map[key] = entry
+                elif existing.entity_id != entry.entity_id or existing.service != entry.service:
+                    bucket = collision_buckets.setdefault(
+                        key,
+                        [{"entityId": existing.entity_id, "service": existing.service}],
+                    )
+                    collision_item = {"entityId": entry.entity_id, "service": entry.service}
+                    if collision_item not in bucket:
+                        bucket.append(collision_item)
+
         self.phrases = phrases
         self.exact_map = exact_map
         self.number_map = number_map
@@ -338,6 +405,7 @@ class LexiconEngine:
                 gkey,
                 {
                     "entity_id": item.entity_id,
+                    "entity_ids": item.entity_ids or [item.entity_id],
                     "friendly": item.entity_friendly_name,
                     "spoken_label": item.spoken_label,
                     "service": item.service,
@@ -382,7 +450,13 @@ class LexiconEngine:
             else:
                 lines.append(f"    - action: {grp['service']}")
                 lines.append("      target:")
-                lines.append(f"        entity_id: {grp['entity_id']}")
+                eids = grp.get("entity_ids") or [grp["entity_id"]]
+                if len(eids) > 1:
+                    lines.append("        entity_id:")
+                    for eid in eids:
+                        lines.append(f"          - {eid}")
+                else:
+                    lines.append(f"        entity_id: {eids[0]}")
                 reply = (
                     grp["response_template"]
                     .replace("{spoken_label}", grp["spoken_label"])
@@ -413,10 +487,15 @@ class LexiconEngine:
                 data = {}
         except json.JSONDecodeError:
             data = {}
+        target_entity_id: str | list[str] = (
+            entry.entity_ids
+            if len(entry.entity_ids) > 1
+            else (entry.entity_ids[0] if entry.entity_ids else entry.entity_id)
+        )
         return {
             "domain": svc_domain,
             "service": svc_name,
-            "target": {"entity_id": entry.entity_id},
+            "target": {"entity_id": target_entity_id},
             "data": data,
         }
 
@@ -506,6 +585,7 @@ class LexiconEngine:
             "entry": {
                 "phrase": entry.phrase,
                 "entity_id": entry.entity_id,
+                "entity_ids": entry.entity_ids,
                 "spoken_label": entry.spoken_label,
                 "action_name": entry.action_name,
                 "intent_type": entry.intent_type,

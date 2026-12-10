@@ -156,6 +156,7 @@ def build_initial_workspace(
         "areas": [],
         "entities": [],
         "actions": copy.deepcopy(pack.get("actions", [])),
+        "groupCommands": [],
     }
 
 

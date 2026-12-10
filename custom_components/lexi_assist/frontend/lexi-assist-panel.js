@@ -47,6 +47,13 @@ const DOMAIN_SERVICES = {
   binary_sensor: [{ service: "binary_sensor.read", label: "Optional Query Prefix", defaultReply: "{spoken_label}: {state}." }],
 };
 
+const GROUP_COMMAND_SERVICES = [
+  { service: "light.turn_on", domain: "light", label: "light.turn_on — Turn On Lights" },
+  { service: "light.turn_off", domain: "light", label: "light.turn_off — Turn Off Lights" },
+  { service: "switch.turn_on", domain: "switch", label: "switch.turn_on — Turn On Switches" },
+  { service: "switch.turn_off", domain: "switch", label: "switch.turn_off — Turn Off Switches" },
+];
+
 class LexiAssistPanel extends HTMLElement {
   constructor() {
     super();
@@ -64,7 +71,14 @@ class LexiAssistPanel extends HTMLElement {
 
     this._tab = "entities";
     this._entFilter = "all";
+    try {
+      this._entSort = window.localStorage.getItem("lexi_assist_ent_sort") || "newest";
+    } catch {
+      this._entSort = "newest";
+    }
     this._selectedEntIdx = 0;
+    this._selectedGrpIdx = 0;
+    this._grpEntitySearch = "";
     this._comboSubtab = "phrases";
 
     this._modal = null; // null | "command" | "entity"
@@ -94,12 +108,13 @@ class LexiAssistPanel extends HTMLElement {
     }
   }
 
-  /** Always returns the live entity list from this Home Assistant installation. */
+  /** Always returns the freshest live entity list from hass.states enriched with Area metadata. */
   _getLiveEntities() {
-    if (this._haEntities && this._haEntities.length > 0) {
-      return this._haEntities;
-    }
     if (this._hass && this._hass.states) {
+      const areaById = new Map();
+      (this._haEntities || []).forEach((item) => {
+        if (item.entity_id && item.area) areaById.set(item.entity_id, item.area);
+      });
       return Object.values(this._hass.states)
         .map((st) => ({
           entity_id: st.entity_id,
@@ -107,11 +122,20 @@ class LexiAssistPanel extends HTMLElement {
           friendly_name: (st.attributes && st.attributes.friendly_name) || st.entity_id,
           state: st.state,
           unit: (st.attributes && st.attributes.unit_of_measurement) || "",
-          area: "",
+          area: areaById.get(st.entity_id) || "",
         }))
         .sort((a, b) => a.entity_id.localeCompare(b.entity_id));
     }
-    return [];
+    return this._haEntities || [];
+  }
+
+  _getEntityTimestamp(ent, originalIdx, total) {
+    if (typeof ent.createdAt === "number" && Number.isFinite(ent.createdAt)) {
+      return ent.createdAt;
+    }
+    const m = String(ent.id || "").match(/^ent-(\d{10,})/);
+    if (m) return Number(m[1]);
+    return total - originalIdx;
   }
 
   async _loadWorkspace() {
@@ -119,6 +143,9 @@ class LexiAssistPanel extends HTMLElement {
     try {
       const res = await this._hass.callWS({ type: "lexi_assist/get_workspace" });
       this._workspace = res.workspace;
+      if (this._workspace && !Array.isArray(this._workspace.groupCommands)) {
+        this._workspace.groupCommands = [];
+      }
       this._stats = res.stats;
       this._haEntities = res.ha_entities || [];
       this._conversationAgents = res.conversation_agents || [];
@@ -271,10 +298,10 @@ class LexiAssistPanel extends HTMLElement {
     if (aliasInp) {
       aliasInp.placeholder =
         this._entMode === "direct"
-          ? "e.g. uprac kuchyňu, povysávaj kuchyňu"
+          ? "e.g. vacuum kitchen, Küche saugen, uprac kuchyňu"
           : this._entMode === "passive"
-            ? "e.g. teplota v spálni, teplotu v spálni"
-            : "e.g. spálňovú lampu, lampu v spálni";
+            ? "e.g. bedroom temperature, Temperatur im Schlafzimmer, teplota v spálni"
+            : "e.g. bedroom lamp, Schlafzimmerlampe, spálňovú lampu";
     }
 
     const respLabel = this.shadowRoot.getElementById("entRespLabel");
@@ -289,8 +316,8 @@ class LexiAssistPanel extends HTMLElement {
     if (respInp) {
       respInp.placeholder =
         this._entMode === "passive"
-          ? "Teplota v spálni je {state} stupňov."
-          : "Leave empty for silent execution (e.g. Upratujem kuchyňu.)";
+          ? "e.g. Bedroom temperature is {state}°C / Teplota je {state}°C"
+          : "Leave empty for silent — or e.g. Done / Erledigt / Hotovo";
     }
   }
 
@@ -355,6 +382,117 @@ class LexiAssistPanel extends HTMLElement {
           '<div style="padding:8px 10px;font-size:12px;color:var(--primary-color,#0369a1)">Selected: <strong>' +
           this._escapeHtml(eid) +
           "</strong></div>";
+      };
+    });
+  }
+
+  _updateGroupSelectedChipsDom(ws) {
+    const chipsBox = this.shadowRoot.getElementById("grpSelectedChips");
+    const countEl = this.shadowRoot.getElementById("grpSelectedCount");
+    const listCountEl = this.shadowRoot.querySelector(
+      '[data-grp-count="' + this._selectedGrpIdx + '"]'
+    );
+    const grp = (ws.groupCommands || [])[this._selectedGrpIdx];
+    if (!grp) return;
+    const selectedIds = grp.entityIds || [];
+    if (countEl) countEl.textContent = String(selectedIds.length);
+    if (listCountEl) {
+      listCountEl.textContent =
+        selectedIds.length + (selectedIds.length === 1 ? " entity" : " entities");
+    }
+    if (!chipsBox) return;
+
+    if (!selectedIds.length) {
+      chipsBox.innerHTML =
+        '<div class="muted" style="font-size:12px;">No entities selected yet — click entities below to attach them to this command.</div>';
+      return;
+    }
+
+    chipsBox.innerHTML = selectedIds
+      .map(
+        (eid) =>
+          '<span class="chip"><span class="mono">' +
+          this._escapeHtml(eid) +
+          '</span><button type="button" class="chip-x" data-remove-grp-ent="' +
+          this._escapeHtml(eid) +
+          '" title="Remove">×</button></span>'
+      )
+      .join("");
+
+    chipsBox.querySelectorAll("[data-remove-grp-ent]").forEach((btn) => {
+      btn.onclick = () => {
+        const eid = btn.getAttribute("data-remove-grp-ent");
+        grp.entityIds = (grp.entityIds || []).filter((x) => x !== eid);
+        this._updateGroupSelectedChipsDom(ws);
+        this._updateGroupEntityPickerDom(ws);
+      };
+    });
+  }
+
+  _updateGroupEntityPickerDom(ws) {
+    const box = this.shadowRoot.getElementById("grpEntityPickerBox");
+    const grp = (ws.groupCommands || [])[this._selectedGrpIdx];
+    if (!box || !grp) return;
+
+    const targetDomain = String(grp.service || "light.turn_off").startsWith("switch.")
+      ? "switch"
+      : "light";
+    const q = this._grpEntitySearch.trim().toLowerCase();
+    const selectedSet = new Set(grp.entityIds || []);
+    const all = this._getLiveEntities().filter((e) => e.domain === targetDomain);
+    const matches = all.filter(
+      (e) =>
+        !q ||
+        e.entity_id.toLowerCase().includes(q) ||
+        (e.friendly_name || "").toLowerCase().includes(q) ||
+        (e.area || "").toLowerCase().includes(q)
+    );
+
+    if (matches.length === 0) {
+      box.innerHTML =
+        '<div style="padding:10px;font-size:12px;color:var(--secondary-text-color,#64748b)">No matching <code>' +
+        this._escapeHtml(targetDomain) +
+        ".*</code> entities found in Home Assistant.</div>";
+      return;
+    }
+
+    box.innerHTML = matches
+      .slice(0, 60)
+      .map((m) => {
+        const isSel = selectedSet.has(m.entity_id);
+        return (
+          '<button type="button" class="sugg-item ' +
+          (isSel ? "sugg-selected" : "") +
+          '" data-toggle-grp-ent="' +
+          this._escapeHtml(m.entity_id) +
+          '">' +
+          '<div><strong>' +
+          this._escapeHtml(m.friendly_name) +
+          "</strong>" +
+          (m.area ? ' <span class="muted">· ' + this._escapeHtml(m.area) + "</span>" : "") +
+          '<div class="mono muted">' +
+          this._escapeHtml(m.entity_id) +
+          "</div></div>" +
+          '<span style="font-weight:600;font-size:12px;color:' +
+          (isSel ? "var(--primary-color,#0369a1)" : "var(--secondary-text-color,#64748b)") +
+          '">' +
+          (isSel ? "✓ Selected" : "+ Add") +
+          "</span></button>"
+        );
+      })
+      .join("");
+
+    box.querySelectorAll("[data-toggle-grp-ent]").forEach((btn) => {
+      btn.onclick = () => {
+        const eid = btn.getAttribute("data-toggle-grp-ent");
+        grp.entityIds = grp.entityIds || [];
+        if (grp.entityIds.includes(eid)) {
+          grp.entityIds = grp.entityIds.filter((x) => x !== eid);
+        } else {
+          grp.entityIds.push(eid);
+        }
+        this._updateGroupSelectedChipsDom(ws);
+        this._updateGroupEntityPickerDom(ws);
       };
     });
   }
@@ -488,6 +626,18 @@ class LexiAssistPanel extends HTMLElement {
           padding: 9px 12px; cursor: pointer; color: inherit; font-size: 12px;
         }
         .sugg-item:hover { background: rgba(3, 105, 161, 0.08); }
+        .sugg-selected { background: rgba(3, 105, 161, 0.12); }
+        .chip-list { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+        .chip {
+          display: inline-flex; align-items: center; gap: 6px;
+          padding: 4px 8px; border-radius: 6px; font-size: 12px;
+          background: rgba(3, 105, 161, 0.1); color: var(--primary-color, #0369a1);
+          border: 1px solid rgba(3, 105, 161, 0.25);
+        }
+        .chip-x {
+          background: none; border: none; color: inherit; cursor: pointer;
+          font-size: 14px; line-height: 1; padding: 0 2px; font-weight: 700;
+        }
         table { width: 100%; border-collapse: collapse; font-size: 13px; }
         th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--divider-color, #e2e8f0); }
         th { font-size: 12px; color: var(--secondary-text-color, #64748b); }
@@ -513,6 +663,7 @@ class LexiAssistPanel extends HTMLElement {
 
       <div class="tabs">
         <button class="tab ${this._tab === "entities" ? "active" : ""}" data-tab="entities">Entities & Responses (${(ws.entities || []).length})</button>
+        <button class="tab ${this._tab === "groups" ? "active" : ""}" data-tab="groups">Group Commands (${(ws.groupCommands || []).length})</button>
         <button class="tab ${this._tab === "commands" ? "active" : ""}" data-tab="commands">Commands & Grammar (${(ws.actions || []).length})</button>
         <button class="tab ${this._tab === "combinations" ? "active" : ""}" data-tab="combinations">Combinations & YAML (${this._stats.phrase_count})</button>
         <button class="tab ${this._tab === "tester" ? "active" : ""}" data-tab="tester">Live Voice Tester</button>
@@ -522,11 +673,12 @@ class LexiAssistPanel extends HTMLElement {
         <div class="stats">
           <div><div class="stat-label">Generated Combinations</div><div class="stat-val">${this._stats.phrase_count}</div><div class="muted">Compiled in ${this._stats.build_time_ms} ms</div></div>
           <div><div class="stat-label">Configured Entities</div><div class="stat-val">${(ws.entities || []).length}</div><div class="muted">${activeCount} active · ${directCount} direct · ${passiveCount} passive</div></div>
-          <div><div class="stat-label">Live HA Entities Available</div><div class="stat-val">${liveEntities.length}</div><div class="muted">Synced from hass.states</div></div>
+          <div><div class="stat-label">Group Commands</div><div class="stat-val">${(ws.groupCommands || []).length}</div><div class="muted">Multi-entity commands (no HA groups needed)</div></div>
           <div><div class="stat-label">Index Collisions</div><div class="stat-val">${this._stats.collision_count}</div><div class="muted">${this._stats.collision_count === 0 ? "Clean O(1) index" : "Review in Combinations"}</div></div>
         </div>
 
         ${this._tab === "entities" ? this._renderEntitiesTab(ws) : ""}
+        ${this._tab === "groups" ? this._renderGroupsTab(ws) : ""}
         ${this._tab === "commands" ? this._renderCommandsTab(ws) : ""}
         ${this._tab === "combinations" ? this._renderCombinationsTab() : ""}
         ${this._tab === "tester" ? this._renderTesterTab() : ""}
@@ -539,6 +691,10 @@ class LexiAssistPanel extends HTMLElement {
     this._bindEvents(ws);
     if (this._modal === "entity") {
       this._updateEntitySuggestionsDom();
+    }
+    if (this._tab === "groups") {
+      this._updateGroupSelectedChipsDom(ws);
+      this._updateGroupEntityPickerDom(ws);
     }
   }
 
@@ -578,6 +734,16 @@ class LexiAssistPanel extends HTMLElement {
     this.shadowRoot.querySelectorAll("[data-ent-filter]").forEach((b) => {
       b.onclick = () => { this._entFilter = b.getAttribute("data-ent-filter"); this._render(); };
     });
+    const entSortSel = this.shadowRoot.getElementById("entSortSel");
+    if (entSortSel) {
+      entSortSel.onchange = (e) => {
+        this._entSort = e.target.value;
+        try {
+          window.localStorage.setItem("lexi_assist_ent_sort", this._entSort);
+        } catch {}
+        this._render();
+      };
+    }
     this.shadowRoot.querySelectorAll("[data-select-ent]").forEach((b) => {
       b.onclick = () => { this._selectedEntIdx = Number(b.getAttribute("data-select-ent")); this._render(); };
     });
@@ -609,6 +775,80 @@ class LexiAssistPanel extends HTMLElement {
       delEntBtn.onclick = () => {
         ws.entities.splice(this._selectedEntIdx, 1);
         this._selectedEntIdx = Math.max(0, this._selectedEntIdx - 1);
+        this._render();
+      };
+    }
+
+    // Group Commands tab
+    const newGrpBtn = this.shadowRoot.getElementById("newGrpBtn");
+    if (newGrpBtn) {
+      newGrpBtn.onclick = () => {
+        ws.groupCommands = ws.groupCommands || [];
+        ws.groupCommands.unshift({
+          id: "grp-" + Date.now(),
+          name: "",
+          phrases: [],
+          service: "light.turn_off",
+          entityIds: [],
+          responseTemplate: "",
+          enabled: true,
+          createdAt: Date.now(),
+        });
+        this._selectedGrpIdx = 0;
+        this._grpEntitySearch = "";
+        this._render();
+      };
+    }
+    this.shadowRoot.querySelectorAll("[data-select-grp]").forEach((b) => {
+      b.onclick = () => {
+        this._selectedGrpIdx = Number(b.getAttribute("data-select-grp"));
+        this._grpEntitySearch = "";
+        this._render();
+      };
+    });
+    this.shadowRoot.querySelectorAll("[data-grp-edit]").forEach((el) => {
+      const idx = Number(el.getAttribute("data-grp-edit"));
+      const field = el.getAttribute("data-field");
+      const handleUpdate = (e) => {
+        const grp = (ws.groupCommands || [])[idx];
+        if (!grp) return;
+        if (field === "phrases") {
+          grp.phrases = this._splitCsv(e.target.value);
+          grp.name = grp.phrases[0] || "";
+          const titleEl = this.shadowRoot.querySelector('[data-grp-title="' + idx + '"]');
+          if (titleEl) titleEl.textContent = grp.phrases[0] || "Untitled Command";
+        } else if (field === "service") {
+          const prevDom = String(grp.service || "light.turn_off").startsWith("switch.") ? "switch" : "light";
+          const nextDom = String(e.target.value || "light.turn_off").startsWith("switch.") ? "switch" : "light";
+          grp.service = e.target.value;
+          if (prevDom !== nextDom) {
+            grp.entityIds = (grp.entityIds || []).filter((id) => id.startsWith(nextDom + "."));
+          }
+          this._render();
+        } else {
+          grp[field] = e.target.value;
+        }
+      };
+      if (field === "service") {
+        el.onchange = handleUpdate;
+      } else {
+        el.oninput = handleUpdate;
+        el.onchange = handleUpdate;
+      }
+    });
+    const grpSearchEl = this.shadowRoot.getElementById("grpEntitySearch");
+    if (grpSearchEl) {
+      grpSearchEl.oninput = (e) => {
+        this._grpEntitySearch = e.target.value;
+        this._updateGroupEntityPickerDom(ws);
+      };
+    }
+    const delGrpBtn = this.shadowRoot.getElementById("delSelectedGrpBtn");
+    if (delGrpBtn) {
+      delGrpBtn.onclick = () => {
+        if (!ws.groupCommands) return;
+        ws.groupCommands.splice(this._selectedGrpIdx, 1);
+        this._selectedGrpIdx = Math.max(0, this._selectedGrpIdx - 1);
         this._render();
       };
     }
@@ -792,6 +1032,7 @@ class LexiAssistPanel extends HTMLElement {
                     customResponse: this._entResponse.trim(),
                     ...(existing?.actionResponses ? { actionResponses: existing.actionResponses } : {}),
                   }),
+            createdAt: existing ? (existing.createdAt ?? Date.now()) : Date.now(),
             enabled: true,
           };
           if (existingIdx >= 0) ws.entities[existingIdx] = record;
@@ -805,11 +1046,55 @@ class LexiAssistPanel extends HTMLElement {
   }
 
   _renderEntitiesTab(ws) {
-    const list = (ws.entities || [])
+    const allEntities = ws.entities || [];
+    const total = allEntities.length;
+    const list = allEntities
       .map((ent, idx) => ({ ent, idx }))
       .filter(({ ent }) => this._entFilter === "all" || (ent.mode || "active") === this._entFilter);
-    const active = ws.entities[this._selectedEntIdx] || list[0]?.ent || null;
-    const activeIdx = active ? ws.entities.indexOf(active) : -1;
+
+    list.sort((a, b) => {
+      if (this._entSort === "newest") {
+        return (
+          this._getEntityTimestamp(b.ent, b.idx, total) -
+          this._getEntityTimestamp(a.ent, a.idx, total)
+        );
+      }
+      if (this._entSort === "oldest") {
+        return (
+          this._getEntityTimestamp(a.ent, a.idx, total) -
+          this._getEntityTimestamp(b.ent, b.idx, total)
+        );
+      }
+      if (this._entSort === "name_asc") {
+        return (a.ent.friendlyName || a.ent.entityId || "").localeCompare(
+          b.ent.friendlyName || b.ent.entityId || "",
+          undefined,
+          { sensitivity: "base" }
+        );
+      }
+      if (this._entSort === "name_desc") {
+        return (b.ent.friendlyName || b.ent.entityId || "").localeCompare(
+          a.ent.friendlyName || a.ent.entityId || "",
+          undefined,
+          { sensitivity: "base" }
+        );
+      }
+      if (this._entSort === "domain_asc") {
+        const dCmp = String(a.ent.domain || "").localeCompare(String(b.ent.domain || ""));
+        if (dCmp !== 0) return dCmp;
+        return (a.ent.friendlyName || a.ent.entityId || "").localeCompare(
+          b.ent.friendlyName || b.ent.entityId || "",
+          undefined,
+          { sensitivity: "base" }
+        );
+      }
+      return String(a.ent.entityId || "").localeCompare(String(b.ent.entityId || ""), undefined, {
+        sensitivity: "base",
+      });
+    });
+
+    const active = allEntities[this._selectedEntIdx] || list[0]?.ent || null;
+    const activeIdx = active ? allEntities.indexOf(active) : -1;
 
     const domainActions = active
       ? (ws.actions || []).filter((a) => a.intentType === "service" && (a.domains || []).includes(active.domain))
@@ -818,10 +1103,21 @@ class LexiAssistPanel extends HTMLElement {
     return `
       <div class="row" style="margin-bottom:14px;">
         <div class="seg">
-          <button class="${this._entFilter === "all" ? "active" : ""}" data-ent-filter="all">All (${ws.entities.length})</button>
+          <button class="${this._entFilter === "all" ? "active" : ""}" data-ent-filter="all">All (${allEntities.length})</button>
           <button class="${this._entFilter === "active" ? "active" : ""}" data-ent-filter="active">Active</button>
           <button class="${this._entFilter === "direct" ? "active" : ""}" data-ent-filter="direct">Direct / Scripts</button>
           <button class="${this._entFilter === "passive" ? "active" : ""}" data-ent-filter="passive">Passive Sensors</button>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <label for="entSortSel" style="margin:0;white-space:nowrap;">Sort by</label>
+          <select id="entSortSel" style="width:auto;min-width:170px;padding:6px 10px;font-size:12px;">
+            <option value="newest" ${this._entSort === "newest" ? "selected" : ""}>Recently added</option>
+            <option value="oldest" ${this._entSort === "oldest" ? "selected" : ""}>Oldest first</option>
+            <option value="name_asc" ${this._entSort === "name_asc" ? "selected" : ""}>Name (A → Z)</option>
+            <option value="name_desc" ${this._entSort === "name_desc" ? "selected" : ""}>Name (Z → A)</option>
+            <option value="entity_asc" ${this._entSort === "entity_asc" ? "selected" : ""}>Entity ID (A → Z)</option>
+            <option value="domain_asc" ${this._entSort === "domain_asc" ? "selected" : ""}>Domain (A → Z)</option>
+          </select>
         </div>
       </div>
 
@@ -857,13 +1153,13 @@ class LexiAssistPanel extends HTMLElement {
               <div><label>Spoken Name ({spoken_label})</label><input value="${this._escapeHtml(active.spokenLabel || "")}" data-ent-edit="${activeIdx}" data-field="spokenLabel" /></div>
               <div>
                 <label>${active.mode === "direct" ? "Full Spoken Command Phrases (comma-separated)" : "Inflected Aliases (comma-separated)"}</label>
-                <input value="${this._escapeHtml((active.standaloneForms || []).join(", "))}" data-ent-edit="${activeIdx}" data-field="standaloneForms" placeholder="${active.mode === "direct" ? "e.g. uprac kuchyňu, povysávaj kuchyňu" : "e.g. spálňovú lampu, lampu v spálni"}" />
+                <input value="${this._escapeHtml((active.standaloneForms || []).join(", "))}" data-ent-edit="${activeIdx}" data-field="standaloneForms" placeholder="${active.mode === "direct" ? "e.g. vacuum kitchen, Küche saugen, uprac kuchyňu" : active.mode === "passive" ? "e.g. bedroom temperature, Temperatur im Schlafzimmer, teplota v spálni" : "e.g. bedroom lamp, Schlafzimmerlampe, spálňovú lampu"}" />
               </div>
             </div>
             ${active.mode === "passive" ? `
               <div>
                 <label>Voice Assist Sensor Response (use {state} for real HA value)</label>
-                <input value="${this._escapeHtml(active.passiveResponseTemplate || "")}" data-ent-edit="${activeIdx}" data-field="passiveResponseTemplate" placeholder="Teplota v spálni je {state} stupňov." />
+                <input value="${this._escapeHtml(active.passiveResponseTemplate || "")}" data-ent-edit="${activeIdx}" data-field="passiveResponseTemplate" placeholder="e.g. Bedroom temperature is {state}°C / Teplota je {state}°C" />
               </div>
             ` : active.mode === "direct" ? `
               <div class="grid2" style="margin-top:12px;">
@@ -873,7 +1169,7 @@ class LexiAssistPanel extends HTMLElement {
                 </div>
                 <div>
                   <label>Optional Voice Reply (leave empty for silent)</label>
-                  <input value="${this._escapeHtml(active.customResponse || "")}" data-ent-edit="${activeIdx}" data-field="customResponse" placeholder="Leave empty for silent execution" />
+                  <input value="${this._escapeHtml(active.customResponse || "")}" data-ent-edit="${activeIdx}" data-field="customResponse" placeholder="Leave empty for silent — or e.g. Done / Erledigt / Hotovo" />
                 </div>
               </div>
             ` : `
@@ -888,6 +1184,69 @@ class LexiAssistPanel extends HTMLElement {
               </div>
             `}
           ` : '<div class="muted">Select an entity on the left or click "+ Add Entity".</div>'}
+        </div>
+      </div>
+    `;
+  }
+
+  _renderGroupsTab(ws) {
+    const groups = ws.groupCommands || [];
+    const active = groups[this._selectedGrpIdx] || groups[0] || null;
+    const activeIdx = active ? groups.indexOf(active) : -1;
+    const targetDomain = active && String(active.service || "light.turn_off").startsWith("switch.")
+      ? "switch"
+      : "light";
+
+    return `
+      <div class="row" style="margin-bottom:14px;">
+        <div class="muted">Create a spoken command first, choose <code>light</code> or <code>switch</code> turn on/off, and pick all target entities — no HA Groups needed.</div>
+        <button class="btn" id="newGrpBtn">+ New Group Command</button>
+      </div>
+
+      <div class="split">
+        <div class="card" style="padding:0;overflow:hidden;">
+          ${groups.length === 0 ? '<div style="padding:24px;text-align:center;" class="muted">No group commands yet. Click "+ New Group Command" to control multiple lights or switches with one phrase.</div>' : groups.map((grp, idx) => `
+            <button class="list-btn ${idx === activeIdx ? "active" : ""}" data-select-grp="${idx}">
+              <div style="font-weight:600;font-size:13px;" data-grp-title="${idx}">${this._escapeHtml((grp.phrases && grp.phrases[0]) || grp.name || "Untitled Command")}</div>
+              <div class="mono muted" style="margin-top:2px;">${this._escapeHtml(grp.service || "light.turn_off")} · <span data-grp-count="${idx}">${(grp.entityIds || []).length} ${(grp.entityIds || []).length === 1 ? "entity" : "entities"}</span></div>
+            </button>`).join("")}
+        </div>
+
+        <div class="card">
+          ${active ? `
+            <div class="row" style="padding-bottom:12px;margin-bottom:14px;border-bottom:1px solid var(--divider-color,#e2e8f0);">
+              <div>
+                <div style="font-size:16px;font-weight:700;">Group Command Editor</div>
+                <div class="muted">Remember to click "Save & Rebuild" in the top bar after editing.</div>
+              </div>
+              <button class="btn btn-danger" id="delSelectedGrpBtn">Remove</button>
+            </div>
+
+            <div style="margin-bottom:14px;">
+              <label>Command Phrases (comma-separated spoken sentences)</label>
+              <input value="${this._escapeHtml((active.phrases || []).join(", "))}" data-grp-edit="${activeIdx}" data-field="phrases" placeholder="e.g. turn off downstairs lights, Erdgeschoss aus, zhasni prízemie" />
+            </div>
+
+            <div class="grid2" style="margin-bottom:14px;">
+              <div>
+                <label>Action (Light / Switch)</label>
+                <select data-grp-edit="${activeIdx}" data-field="service">
+                  ${GROUP_COMMAND_SERVICES.map((item) => '<option value="' + item.service + '"' + (active.service === item.service ? " selected" : "") + ">" + this._escapeHtml(item.label) + "</option>").join("")}
+                </select>
+              </div>
+              <div>
+                <label>Optional Voice Reply (leave empty for silent)</label>
+                <input value="${this._escapeHtml(active.responseTemplate || "")}" data-grp-edit="${activeIdx}" data-field="responseTemplate" placeholder="Leave empty for silent — or e.g. Done / Erledigt / Hotovo" />
+              </div>
+            </div>
+
+            <div>
+              <label>Target ${targetDomain === "switch" ? "Switch" : "Light"} Entities (<span id="grpSelectedCount">${(active.entityIds || []).length}</span> selected)</label>
+              <div class="chip-list" id="grpSelectedChips"></div>
+              <input id="grpEntitySearch" value="${this._escapeHtml(this._grpEntitySearch)}" placeholder="Filter live ${targetDomain}.* entities by name, entity_id, or area..." />
+              <div class="sugg" id="grpEntityPickerBox" style="max-height:240px;"></div>
+            </div>
+          ` : '<div class="muted">Click "+ New Group Command" to create a command that controls multiple lights or switches at once.</div>'}
         </div>
       </div>
     `;
@@ -992,7 +1351,7 @@ class LexiAssistPanel extends HTMLElement {
       <div class="card">
         <label>Test any spoken command against your LIVE Home Assistant engine</label>
         <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap;">
-          <input id="testInput" style="flex:1;min-width:240px;" placeholder="e.g. Zažni spálňovú lampu or Teplota v spálni" value="${this._escapeHtml(this._testText)}" />
+          <input id="testInput" style="flex:1;min-width:240px;" placeholder="e.g. turn on bedroom lamp / Licht an / zažni spálňovú lampu" value="${this._escapeHtml(this._testText)}" />
           <button class="btn btn-sec" id="runDryTestBtn">Dry-Run Match</button>
           <button class="btn" id="runRealTestBtn">Run on Real HA</button>
         </div>
@@ -1024,7 +1383,7 @@ class LexiAssistPanel extends HTMLElement {
         const replyVal = existing ? (existing.responseTemplate ?? "") : item.defaultReply;
         return `<div class="card" style="padding:12px;">
           <div style="font-weight:600;font-size:13px;margin-bottom:8px;">${item.label} <span class="mono muted">${item.service}</span></div>
-          <div style="margin-bottom:8px;"><label>Spoken Aliases (comma-separated)</label><input data-cmd-svc="${item.service}" value="${this._escapeHtml((existing?.phrases || []).join(", "))}" placeholder="e.g. zažni, zasvieť, zapni, rozsvieť" /></div>
+          <div style="margin-bottom:8px;"><label>Spoken Aliases (comma-separated)</label><input data-cmd-svc="${item.service}" value="${this._escapeHtml((existing?.phrases || []).join(", "))}" placeholder="e.g. turn on, switch on, einschalten, zažni, zapni" /></div>
           <div><label>Default Voice Reply (leave empty for silent execution)</label><input data-cmd-reply="${item.service}" value="${this._escapeHtml(replyVal)}" placeholder="Leave empty for no spoken reply (silent)" /></div>
         </div>`;
       }).join("")}
@@ -1054,11 +1413,11 @@ class LexiAssistPanel extends HTMLElement {
       </div>
       <div style="margin-bottom:12px;">
         <label id="entAliasLabel">${this._entMode === "direct" ? "Full Spoken Command Phrases (comma-separated, exact sentence)" : this._entMode === "passive" ? "Passive Trigger Phrases (comma-separated, no verb needed)" : "Inflected Spoken Aliases (comma-separated)"}</label>
-        <input id="entAliasInput" value="${this._escapeHtml(this._entAliases)}" placeholder="${this._entMode === "direct" ? "e.g. uprac kuchyňu, povysávaj kuchyňu" : this._entMode === "passive" ? "e.g. teplota v spálni, teplotu v spálni" : "e.g. spálňovú lampu, lampu v spálni"}" />
+        <input id="entAliasInput" value="${this._escapeHtml(this._entAliases)}" placeholder="${this._entMode === "direct" ? "e.g. vacuum kitchen, Küche saugen, uprac kuchyňu" : this._entMode === "passive" ? "e.g. bedroom temperature, Temperatur im Schlafzimmer, teplota v spálni" : "e.g. bedroom lamp, Schlafzimmerlampe, spálňovú lampu"}" />
       </div>
       <div style="margin-bottom:14px;">
         <label id="entRespLabel">${this._entMode === "passive" ? "Voice Assist Response (use {state} for live HA sensor value)" : "Optional Voice Reply (leave empty for silent execution)"}</label>
-        <input id="entRespInput" value="${this._escapeHtml(this._entResponse)}" placeholder="${this._entMode === "passive" ? "Teplota v spálni je {state} stupňov." : "Leave empty for silent execution (e.g. Upratujem kuchyňu.)"}" />
+        <input id="entRespInput" value="${this._escapeHtml(this._entResponse)}" placeholder="${this._entMode === "passive" ? "e.g. Bedroom temperature is {state}°C / Teplota je {state}°C" : "Leave empty for silent — or e.g. Done / Erledigt / Hotovo"}" />
       </div>
       <div style="text-align:right;"><button class="btn" id="saveEntModalBtn">Save Entity & Rebuild</button></div>
     </div></div>`;

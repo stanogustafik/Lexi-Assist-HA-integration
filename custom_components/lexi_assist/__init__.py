@@ -55,6 +55,7 @@ def _ensure_workspace_defaults(workspace: dict) -> dict:
     workspace.setdefault("areas", [])
     workspace.setdefault("entities", [])
     workspace.setdefault("actions", [])
+    workspace.setdefault("groupCommands", [])
     return workspace
 
 

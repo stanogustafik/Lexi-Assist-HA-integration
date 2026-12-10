@@ -42,7 +42,9 @@
       ],
       "phrases": [
         "zažni",
-        "zapni"
+        "zasvieť",
+        "zapni",
+        "rozsvieť"
       ],
       "requiresNumber": false,
       "numberSuffixes": [],
@@ -213,23 +215,7 @@
       "numberSuffixes": [],
       "responseTemplate": "{spoken_label} je {state}.",
       "enabled": true
-    },
-    {
-      "id": "act-binary_sensor-1796836479286-3rs",
-      "name": "Check Binary Sensor (Optional Prefix)",
-      "intentType": "query",
-      "service": "binary_sensor.read",
-      "serviceDataTemplate": "{}",
-      "domains": [
-        "binary_sensor"
-      ],
-      "phrases": [
-        "aký je stav"
-      ],
-      "requiresNumber": false,
-      "numberSuffixes": [],
-      "responseTemplate": "{spoken_label} je {state}.",
-      "enabled": true
     }
-  ]
+  ],
+  "groupCommands": []
 }

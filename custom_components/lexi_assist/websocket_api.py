@@ -254,8 +254,12 @@ async def ws_test_phrase(
         tpl = entry["response_template"]
         num_val = result.get("extracted_number")
 
-        state_obj = hass.states.get(entity_id)
-        live_state = state_obj.state if state_obj else "unavailable"
+        entity_ids = entry.get("entity_ids") or [entity_id]
+        if len(entity_ids) > 1:
+            live_state = f"{len(entity_ids)} entities"
+        else:
+            state_obj = hass.states.get(entity_ids[0])
+            live_state = state_obj.state if state_obj else "unavailable"
         result["live_entity_state"] = live_state
 
         if entry["intent_type"] == "query":

@@ -31,11 +31,12 @@ Home Assistant's built-in voice assistant works well in English, where nouns rar
   - `lock.unlock` → *odomkni, otvor*
   - `cover.close_cover` → *zatvor, zavri, zatiahni*
 - **Inflected Entity Aliases (Live HA Autocomplete):** Pick any real entity directly from your Home Assistant installation (synced live from `hass.states` and Area/Entity Registries) and assign the exact inflected forms you naturally say (e.g. `light.pc_lamp_zb` → *spálňovú lampu, lampu v spálni*; `switch.christmas_tree` → *vianočný stromček, stromček*).
-- **Active Controls, Direct Full-Phrase Scripts & Passive Sensors:**
+- **Active Controls, Direct Full-Phrase Scripts, Group Commands & Passive Sensors:**
   - **Active Control:** Combines your domain verbs with your entity aliases (`action + entity`) to call real Home Assistant services and speak an optional confirmation reply (or stay silent if left empty).
-  - **Direct Full Phrase (Scripts, Scenes & Sequences):** Assign complete natural sentences directly to any script, scene, button, or entity without needing a separate domain verb (e.g. `script.vacuum_kitchen` → *"uprac kuchyňu"*, *"povysávaj kuchyňu"*).
-  - **Passive Sensor:** Triggers directly from the sensor's spoken phrase **without needing a verb** (e.g. saying *"Teplota v spálni"* immediately reads the live state of `sensor.bedroom_temperature` and replies *"Teplota v spálni je 21.4 stupňov."*).
-- **Non-Destructive Updates:** All user-configured commands, entities, and voice responses are stored permanently in Home Assistant's `.storage/lexi_assist_workspace` and are always preserved across HACS updates.
+  - **Group Commands (Command-First Multi-Entity Control):** Define a spoken command first, pick `light.turn_on`, `light.turn_off`, `switch.turn_on`, or `switch.turn_off`, and select multiple `light.*` or `switch.*` entities directly — no need to create Home Assistant Groups.
+  - **Direct Full Phrase (Scripts, Scenes & Sequences):** Assign complete natural sentences directly to any script, scene, button, or entity without needing a separate domain verb (e.g. `script.vacuum_kitchen` → *"vacuum kitchen"*, *"uprac kuchyňu"*).
+  - **Passive Sensor:** Triggers directly from the sensor's spoken phrase **without needing a verb** (e.g. saying *"bedroom temperature"* / *"teplota v spálni"* immediately reads the live state of `sensor.bedroom_temperature` and replies with the live value).
+- **Non-Destructive Updates:** All user-configured commands, entities, group commands, and voice responses are stored permanently in Home Assistant's `.storage/lexi_assist_workspace` and are always preserved across HACS updates.
 - **Native Home Assistant Sidebar Panel:** Add, edit, remove, and test phrases anytime directly inside Home Assistant's sidebar — changes take effect immediately with **zero Home Assistant restarts**.
 
 ---
@@ -109,8 +110,8 @@ Or manually in HACS:
    - Set **Conversation agent** to **LexiAssist** and save.
 3. **Configure Commands & Pick Your Entities:**
    - Click **LexiAssist** in the Home Assistant left sidebar.
-   - Click **+ Add Command** to define or customize verbs per domain (`light`, `switch`, `lock`, `cover`, `climate`, etc.).
-   - Click **+ Add Entity**, search your live Home Assistant entities, choose **Active Control** or **Passive Sensor**, add your inflected aliases and TTS response, and click **Save Entity & Rebuild**.
+   - Click **+ Add Command** to define or customize verbs per domain (`light`, `switch`, `lock`, `cover`, `climate`, etc.) and leave the reply empty whenever you prefer silent execution.
+   - Click **+ Add Entity**, search your live Home Assistant entities, choose **Active Control**, **Direct Full Phrase** (auto-selected for `script.*`, `scene.*`, `button.*`, and `automation.*` so you can type complete phrases like *"uprac kuchyňu"*), or **Passive Sensor**, add your aliases/phrases and optional TTS response, and click **Save Entity & Rebuild**.
    - Use **Live Voice Tester** right inside the sidebar panel to dry-run phrases or execute them live on your Home Assistant instance.
 
 ### Optional: Using the Auto-Generated Automations YAML
@@ -186,6 +187,6 @@ LexiAssist bundles transparent PNG brand icons in `custom_components/lexi_assist
 
 - **Export Mode:** Clean Final HACS Release (zero preloaded entities, auto-detected multi-language setup)
 - **Bundled Starter Languages:** Slovak (`sk`), Czech (`cs`), Polish (`pl`), German (`de`), Hungarian (`hu`), Croatian (`hr`), English (`en`), plus Custom (`custom`)
-- **Preloaded Command Groups:** 11
+- **Preloaded Command Groups:** 10
 - **Preloaded Entities:** 0
 - **Pre-compiled Combinations:** Compiled live in <1 ms as soon as you add entities in HA
