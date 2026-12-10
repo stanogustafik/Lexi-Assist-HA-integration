@@ -1,0 +1,28 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Configura LexiAssist Voice Lexicon",
+        "description": "Lingua dell'assistente rilevata: {detected_language}. Scegli la lingua iniziale dei comandi (o Custom per qualsiasi altra lingua — ogni verbo, alias di entità e risposta si modifica nel pannello laterale).",
+        "data": {
+          "language": "Lingua iniziale dei comandi vocali",
+          "sidebar_title": "Titolo nella barra laterale",
+          "fallback_agent_id": "Agente di conversazione IA di riserva facoltativo (entity_id)"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "LexiAssist è già configurato."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opzioni LexiAssist",
+        "data": {
+          "fallback_agent_id": "Agente di conversazione IA di riserva facoltativo (entity_id)"
+        }
+      }
+    }
+  }
+}

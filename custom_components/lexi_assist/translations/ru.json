@@ -1,0 +1,28 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Настройка LexiAssist Voice Lexicon",
+        "description": "Определённый язык ассистента: {detected_language}. Выберите стартовый язык команд (или Custom для любого другого языка — каждый глагол, псевдоним объекта и ответ можно изменить в боковой панели).",
+        "data": {
+          "language": "Стартовый язык голосовых команд",
+          "sidebar_title": "Название в боковой панели",
+          "fallback_agent_id": "Необязательный резервный ИИ-агент (entity_id)"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "LexiAssist уже настроен."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Параметры LexiAssist",
+        "data": {
+          "fallback_agent_id": "Необязательный резервный ИИ-агент (entity_id)"
+        }
+      }
+    }
+  }
+}

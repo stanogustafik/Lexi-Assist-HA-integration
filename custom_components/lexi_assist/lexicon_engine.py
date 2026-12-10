@@ -86,6 +86,52 @@ def _default_direct_service(domain: str) -> str:
     return f"{dom}.turn_on"
 
 
+# Virtual service ids let several commands share one real HA service
+# (e.g. light.turn_on with brightness, effect or colour).
+VIRTUAL_SERVICE_MAP: dict[str, str] = {
+    "light.turn_on_brightness": "light.turn_on",
+    "light.turn_on_effect": "light.turn_on",
+    "light.turn_on_color": "light.turn_on",
+}
+
+
+def resolve_call_service(action: dict[str, Any]) -> str:
+    """Return the real Home Assistant service an action calls."""
+    explicit = str(action.get("callService") or "").strip()
+    if explicit:
+        return explicit
+    svc = str(action.get("service") or "").strip()
+    return VIRTUAL_SERVICE_MAP.get(svc, svc)
+
+
+def _option_phrases(option: dict[str, Any]) -> list[str]:
+    """Spoken phrases for one option value; falls back to the raw value itself."""
+    phrases = [str(p).strip() for p in (option.get("phrases") or []) if str(p).strip()]
+    if phrases:
+        return phrases
+    raw = str(option.get("value") or "").strip()
+    return [raw.replace("_", " ")] if raw else []
+
+
+def effective_options(entity: dict[str, Any], action: dict[str, Any]) -> list[dict[str, Any]]:
+    """Merge global action options with entity-specific options (entity wins per value)."""
+    merged: dict[str, dict[str, Any]] = {}
+    for opt in action.get("slotOptions") or []:
+        val = str(opt.get("value") or "").strip()
+        if val:
+            merged[val] = opt
+    per_entity = (entity.get("slotOptions") or {}).get(action.get("service", ""), [])
+    for opt in per_entity or []:
+        val = str(opt.get("value") or "").strip()
+        if not val:
+            continue
+        if opt.get("disabled"):
+            merged.pop(val, None)
+            continue
+        merged[val] = opt
+    return list(merged.values())
+
+
 def _resolve_response_template(
     entity: dict[str, Any], action: dict[str, Any] | None
 ) -> str:
@@ -113,6 +159,44 @@ def _resolve_response_template(
     return ""
 
 
+def render_service_data(
+    template: str,
+    number_val: Any = None,
+    option_value: str | None = None,
+    yaml_mode: bool = False,
+) -> dict[str, Any]:
+    """Fill {number} / {option} placeholders of a JSON service data template."""
+
+    def fill(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {k: fill(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [fill(v) for v in value]
+        if value == "{number}":
+            if yaml_mode:
+                return "{{ trigger.slots.value }}"
+            return number_val if number_val is not None else 0
+        if value == "{option}":
+            return option_value if option_value is not None else ""
+        if isinstance(value, str):
+            if "{number}" in value:
+                value = value.replace(
+                    "{number}",
+                    "{{ trigger.slots.value }}" if yaml_mode else str(number_val if number_val is not None else 0),
+                )
+            if "{option}" in value:
+                value = value.replace("{option}", option_value or "")
+        return value
+
+    try:
+        data = json.loads(template or "{}")
+    except (json.JSONDecodeError, TypeError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return fill(data)
+
+
 @dataclass(slots=True)
 class PhraseEntry:
     """Single compiled phrase entry pointing directly to a Home Assistant service or sensor."""
@@ -131,6 +215,8 @@ class PhraseEntry:
     intent_type: str
     requires_number: bool
     entity_ids: list[str] = field(default_factory=list)
+    option_value: str | None = None
+    option_label: str = ""
 
 
 class LexiconEngine:
@@ -176,7 +262,10 @@ class LexiconEngine:
         seen_tokens: set[str] = set()
 
         def register(
-            raw_phrase: str, action: dict[str, Any] | None, entity: dict[str, Any]
+            raw_phrase: str,
+            action: dict[str, Any] | None,
+            entity: dict[str, Any],
+            option: tuple[str, str] | None = None,
         ) -> None:
             clean = re.sub(r"\s+", " ", raw_phrase).strip()
             if not clean:
@@ -198,15 +287,13 @@ class LexiconEngine:
                 else ("direct-custom" if is_direct else "passive-direct")
             )
             if action:
-                service = action.get("service", "sensor.read")
+                service = resolve_call_service(action) or "sensor.read"
             elif is_direct:
                 service = (entity.get("directService") or "").strip() or _default_direct_service(
                     raw_prefix
                 )
             else:
                 service = "sensor.read"
-            if service == "light.turn_on_brightness":
-                service = "light.turn_on"
             intent_type = (
                 "query"
                 if (is_passive or (not is_direct and (action or {}).get("intentType") == "query"))
@@ -214,7 +301,10 @@ class LexiconEngine:
             )
             req_num = bool((action or {}).get("requiresNumber", False))
 
-            token = f"{'N' if req_num else 'E'}:{key}|{entity['entityId']}|{service}"
+            opt_value = option[0] if option else None
+            token = (
+                f"{'N' if req_num else 'E'}:{key}|{entity['entityId']}|{service}|{opt_value or ''}"
+            )
             if token in seen_tokens:
                 return
             seen_tokens.add(token)
@@ -237,6 +327,8 @@ class LexiconEngine:
                 intent_type=intent_type,
                 requires_number=req_num,
                 entity_ids=[entity["entityId"]],
+                option_value=opt_value,
+                option_label=option[1] if option else "",
             )
             phrases.append(entry)
 
@@ -244,12 +336,18 @@ class LexiconEngine:
             existing = target.get(key)
             if existing is None:
                 target[key] = entry
-            elif existing.entity_id != entry.entity_id or existing.service != entry.service:
+            elif (
+                existing.entity_id != entry.entity_id
+                or existing.service != entry.service
+                or existing.option_value != entry.option_value
+            ):
                 bucket = collision_buckets.setdefault(
                     key,
                     [{"entityId": existing.entity_id, "service": existing.service}],
                 )
                 collision_item = {"entityId": entry.entity_id, "service": entry.service}
+                if entry.option_value is not None:
+                    collision_item["option"] = entry.option_value
                 if collision_item not in bucket:
                     bucket.append(collision_item)
 
@@ -289,6 +387,38 @@ class LexiconEngine:
                 if is_passive and action.get("intentType") != "query":
                     continue
                 if not is_passive and action.get("intentType") == "query":
+                    continue
+
+                if action.get("slotType") == "option":
+                    if is_passive:
+                        continue
+                    options = effective_options(entity, action)
+                    targets = list(standalone_forms) + list(noun_forms)
+                    for verb in action.get("phrases", []):
+                        clean_verb = verb.strip()
+                        if not clean_verb:
+                            continue
+                        for opt in options:
+                            opt_val = str(opt.get("value")).strip()
+                            for op in _option_phrases(opt):
+                                slot = (opt_val, op)
+                                for tgt in targets:
+                                    register(f"{clean_verb} {tgt} {op}", action, entity, slot)
+                                    register(f"{clean_verb} {op} {tgt}", action, entity, slot)
+                                for noun in noun_forms:
+                                    for area_form in area_forms:
+                                        register(
+                                            f"{clean_verb} {noun} {area_form} {op}",
+                                            action, entity, slot,
+                                        )
+                                        register(
+                                            f"{clean_verb} {op} {noun} {area_form}",
+                                            action, entity, slot,
+                                        )
+                                        register(
+                                            f"{area_form} {clean_verb} {noun} {op}",
+                                            action, entity, slot,
+                                        )
                     continue
 
                 for verb in action.get("phrases", []):
@@ -400,7 +530,11 @@ class LexiconEngine:
         """Render native Home Assistant trigger:conversation automations YAML."""
         groups: dict[str, dict[str, Any]] = {}
         for item in self.phrases:
-            gkey = f"{item.entity_id}::{'passive' if item.intent_type == 'query' else item.service}::{'num' if item.requires_number else 'exact'}"
+            gkey = (
+                f"{item.entity_id}::{'passive' if item.intent_type == 'query' else item.service}"
+                f"::{'num' if item.requires_number else 'exact'}::{item.action_id}"
+                f"::{item.option_value or ''}"
+            )
             grp = groups.setdefault(
                 gkey,
                 {
@@ -411,7 +545,12 @@ class LexiconEngine:
                     "service": item.service,
                     "intent_type": item.intent_type,
                     "requires_number": item.requires_number,
-                    "response_template": item.response_template,
+                    "response_template": item.response_template.replace(
+                        "{option}", item.option_label
+                    ),
+                    "service_data_template": item.service_data_template,
+                    "option_value": item.option_value,
+                    "action_id": item.action_id,
                     "commands": [],
                 },
             )
@@ -425,10 +564,18 @@ class LexiconEngine:
             "",
         ]
         for grp in groups.values():
+            suffix = grp["service"]
+            if grp.get("option_value"):
+                suffix += f"_{grp['action_id']}_{grp['option_value']}"
+            elif grp["requires_number"]:
+                suffix += f"_{grp['action_id']}"
             raw_id = re.sub(
-                r"[^a-z0-9]+", "_", f"lexi_assist_{grp['entity_id']}_{grp['service']}"
+                r"[^a-z0-9]+", "_", f"lexi_assist_{grp['entity_id']}_{suffix}".lower()
             ).strip("_")
             alias = f"LexiAssist: {grp['entity_id']} ({'Passive Reply' if grp['intent_type'] == 'query' else grp['service']})"
+            if grp.get("option_value"):
+                alias += f" = {grp['option_value']}"
+            alias = alias.replace('"', '\\"')
             lines.append(f'- id: "{raw_id}"')
             lines.append(f'  alias: "{alias}"')
             lines.append("  mode: parallel")
@@ -436,7 +583,7 @@ class LexiconEngine:
             lines.append("    - trigger: conversation")
             lines.append("      command:")
             for cmd in grp["commands"]:
-                escaped = cmd.replace('"', '\"')
+                escaped = cmd.replace('"', '\\"')
                 lines.append(f'        - "{escaped}"')
             lines.append("  actions:")
             if grp["intent_type"] == "query":
@@ -444,7 +591,7 @@ class LexiconEngine:
                     grp["response_template"]
                     .replace("{spoken_label}", grp["spoken_label"])
                     .replace("{state}", f"{{{{ states('{grp['entity_id']}') }}}}")
-                    .replace('"', '\"')
+                    .replace('"', '\\"')
                 )
                 lines.append(f'    - set_conversation_response: "{reply}"')
             else:
@@ -457,11 +604,20 @@ class LexiconEngine:
                         lines.append(f"          - {eid}")
                 else:
                     lines.append(f"        entity_id: {eids[0]}")
+                data = render_service_data(
+                    grp.get("service_data_template") or "{}",
+                    option_value=grp.get("option_value"),
+                    yaml_mode=True,
+                )
+                if data:
+                    lines.append("      data:")
+                    for d_key, d_val in data.items():
+                        lines.append(f"        {d_key}: {json.dumps(d_val, ensure_ascii=False)}")
                 reply = (
                     grp["response_template"]
                     .replace("{spoken_label}", grp["spoken_label"])
                     .replace("{number}", "{{ trigger.slots.value }}")
-                    .replace('"', '\"')
+                    .replace('"', '\\"')
                 )
                 lines.append(f'    - set_conversation_response: "{reply}"')
             lines.append("")
@@ -477,16 +633,9 @@ class LexiconEngine:
             if "." in entry.service
             else (entry.domain, entry.service)
         )
-        raw_tpl = entry.service_data_template or "{}"
-        replaced = raw_tpl.replace(
-            '"{number}"', str(number_val if number_val is not None else 0)
+        data = render_service_data(
+            entry.service_data_template or "{}", number_val, entry.option_value
         )
-        try:
-            data = json.loads(replaced)
-            if not isinstance(data, dict):
-                data = {}
-        except json.JSONDecodeError:
-            data = {}
         target_entity_id: str | list[str] = (
             entry.entity_ids
             if len(entry.entity_ids) > 1
@@ -589,7 +738,11 @@ class LexiconEngine:
                 "spoken_label": entry.spoken_label,
                 "action_name": entry.action_name,
                 "intent_type": entry.intent_type,
-                "response_template": entry.response_template,
+                "response_template": entry.response_template.replace(
+                    "{option}", entry.option_label
+                ),
+                "option_value": entry.option_value,
+                "option_label": entry.option_label,
             },
             "service_call": self._build_service_payload(entry, number_val),
             "latency_ms": round((time.perf_counter() - t0) * 1000, 3),

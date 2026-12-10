@@ -213,7 +213,10 @@ def ws_get_combinations(
             "key": p.key,
             "entity_id": p.entity_id,
             "service": "Passive Reply" if p.intent_type == "query" else p.service,
-            "response": p.response_template.replace("{spoken_label}", p.spoken_label),
+            "response": p.response_template.replace("{spoken_label}", p.spoken_label).replace(
+                "{option}", p.option_label
+            ),
+            "option": p.option_value,
         }
         for p in engine.phrases[:limit]
     ]
@@ -272,6 +275,7 @@ async def ws_test_phrase(
             result["rendered_speech"] = (
                 tpl.replace("{spoken_label}", spoken_label)
                 .replace("{number}", "" if num_val is None else str(num_val))
+                .replace("{option}", str(entry.get("option_label") or ""))
                 .replace("{entity}", entity_id)
             )
             if msg.get("execute") and result.get("service_call"):

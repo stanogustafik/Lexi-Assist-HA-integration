@@ -1,0 +1,28 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Nastavenie LexiAssist Voice Lexicon",
+        "description": "Zistený jazyk asistenta: {detected_language}. Vyber úvodný jazyk príkazov (alebo Custom pre akýkoľvek iný jazyk — každé sloveso, alias entity aj odpoveď si môžeš upraviť v bočnom paneli).",
+        "data": {
+          "language": "Úvodný jazyk hlasových príkazov",
+          "sidebar_title": "Názov v bočnom paneli",
+          "fallback_agent_id": "Voliteľný záložný AI konverzačný agent (entity_id)"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "LexiAssist je už nastavený."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Možnosti LexiAssist",
+        "data": {
+          "fallback_agent_id": "Voliteľný záložný AI konverzačný agent (entity_id)"
+        }
+      }
+    }
+  }
+}
