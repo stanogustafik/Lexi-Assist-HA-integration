@@ -6,8 +6,17 @@
 // Sub-modules inherit the ?v=<version> cache-buster of this panel module so HACS updates are never stale.
 const _ver = new URL(import.meta.url).searchParams.get("v");
 const _q = _ver ? "?v=" + encodeURIComponent(_ver) : "";
-const [{ getCatalogOptions, getCatalogPhrases }, { translate, resolveUiLanguage, UI_LANGUAGES, hasLanguage }] =
-  await Promise.all([import("./lexi-option-catalog.js" + _q), import("./lexi-i18n.js" + _q)]);
+// No top-level await here: Home Assistant creates the panel element and assigns hass/narrow/panel
+// right after this module's script "load" event, without waiting for customElements.whenDefined.
+// A top-level await delays the define, so those assignments landed on an un-upgraded element and
+// the panel stayed blank (1.3.0). The element is defined synchronously; helpers load in the background.
+let getCatalogOptions, getCatalogPhrases, translate, resolveUiLanguage, UI_LANGUAGES, hasLanguage;
+const _depsReady = Promise.all([import("./lexi-option-catalog.js" + _q), import("./lexi-i18n.js" + _q)]).then(
+  ([catalog, i18n]) => {
+    ({ getCatalogOptions, getCatalogPhrases } = catalog);
+    ({ translate, resolveUiLanguage, UI_LANGUAGES, hasLanguage } = i18n);
+  }
+);
 
 const TEMP_SUFFIXES = ["°c", "°f", "°", "degrees", "degree", "stupňov", "stupne", "stupeň", "stupňů", "stupně", "stopni", "stopnie", "grad", "grade", "fok", "fokra", "stupnjeva", "stupnja", "градусов", "градуса", "градусів", "градуси", "graden", "degrés", "gradi"];
 const PCT_SUFFIXES = ["%", "percent", "percento", "percent", "percent", "percenta", "prozent", "procent", "procenta", "procentu", "posto", "százalék", "százalékra", "процентов", "процента", "відсотків", "відсотки", "pour cent", "per cento"];
@@ -154,6 +163,16 @@ class LexiAssistPanel extends HTMLElement {
     this._testResult = null;
     this._saving = false;
     this._statusMsg = "";
+
+    // Properties assigned before the element was upgraded (as HA's panel loader may do) are own
+    // properties that shadow our setters: re-apply them through the setters.
+    for (const prop of ["narrow", "panel", "route", "hass"]) {
+      if (Object.prototype.hasOwnProperty.call(this, prop)) {
+        const value = this[prop];
+        delete this[prop];
+        this[prop] = value;
+      }
+    }
   }
 
   set narrow(value) {
@@ -256,6 +275,15 @@ class LexiAssistPanel extends HTMLElement {
 
   async _loadWorkspace() {
     if (!this._hass) return;
+    try {
+      await _depsReady;
+    } catch (err) {
+      this.shadowRoot.innerHTML =
+        '<div style="padding:24px;color:var(--primary-text-color,inherit)">LexiAssist: panel files failed to load (' +
+        this._escapeHtml(err.message || err) +
+        "). Clear the browser cache and reload.</div>";
+      return;
+    }
     try {
       const res = await this._hass.callWS({ type: "lexi_assist/get_workspace" });
       this._workspace = res.workspace;

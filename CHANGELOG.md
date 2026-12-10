@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.1
+
+### Fixes
+- **Blank (black) LexiAssist panel after updating to 1.3.0.** Home Assistant creates a custom panel as soon as its script has loaded, without waiting for the element to be defined. In 1.3.0 the panel waited for its translation files before defining itself, so Home Assistant handed `hass` to an element that was not ready yet and the panel never started. The panel now defines itself at once and loads its translations in the background. Your saved commands and entities were never affected.
+
 ## 1.3.0
 
 ### New

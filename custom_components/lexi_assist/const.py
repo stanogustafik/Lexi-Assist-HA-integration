@@ -1,7 +1,7 @@
 """Constants for the LexiAssist Voice Lexicon integration."""
 
 DOMAIN = "lexi_assist"
-INTEGRATION_VERSION = "1.3.0"
+INTEGRATION_VERSION = "1.3.1"
 STORAGE_KEY = "lexi_assist_workspace"
 STORAGE_VERSION = 1
 

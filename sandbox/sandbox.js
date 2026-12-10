@@ -5,6 +5,7 @@ const PYODIDE = "https://cdn.jsdelivr.net/pyodide/v0.27.2/full/";
 const WS_KEY = "lexi-sandbox-workspace-v1";
 const ST_KEY = "lexi-sandbox-states-v1";
 const VOICE_LANG = "sk";
+const PANEL_VERSION = "1.3.1";
 
 const AREAS = {
   "light.obyvacka_strop": "Obývačka", "light.vianocna_retaz": "Obývačka", "climate.klima_obyvacka": "Obývačka",
@@ -200,7 +201,16 @@ async function callWS(msg) {
 }
 
 // ---------- hass object & panel ----------
-await customElements.whenDefined("lexi-assist-panel");
+// Load the panel exactly like Home Assistant's ha-panel-custom does (frontend 2026.1):
+// <script type="module"> → on "load" createElement + plain property assignment, WITHOUT
+// waiting for customElements.whenDefined. Keeps the sandbox faithful to real HA.
+await new Promise((resolve, reject) => {
+  const sc = document.createElement("script");
+  sc.type = "module"; sc.async = true;
+  sc.onload = resolve; sc.onerror = () => reject(new Error("Panel module failed to load"));
+  sc.src = "lexi-assist-panel.js?v=" + PANEL_VERSION;
+  document.body.appendChild(sc);
+});
 let uiLang = "sk";
 const panel = document.createElement("lexi-assist-panel");
 function makeHass() {
@@ -214,15 +224,17 @@ function makeHass() {
     connection: { subscribeEvents: async () => () => {}, subscribeMessage: async () => () => {} },
   };
 }
+function setProps(el, props) {
+  if ("setProperties" in el) el.setProperties(props);
+  else Object.keys(props).forEach((k) => { el[k] = props[k]; });
+}
 function refresh() {
-  panel.hass = makeHass();
+  setProps(panel, { hass: makeHass() });
   renderDevices();
 }
-panel.narrow = innerWidth < 870;
-panel.panel = { config: {} };
-addEventListener("resize", () => { panel.narrow = innerWidth < 870; });
+setProps(panel, { panel: { config: {} }, hass: makeHass(), narrow: innerWidth < 870, route: { prefix: "/lexi-assist", path: "" } });
 $("#panel-host").appendChild(panel);
-panel.hass = makeHass();
+addEventListener("resize", () => setProps(panel, { narrow: innerWidth < 870 }));
 
 // ---------- device board ----------
 const TOGGLE = new Set(["light", "switch", "fan", "humidifier", "media_player"]);
