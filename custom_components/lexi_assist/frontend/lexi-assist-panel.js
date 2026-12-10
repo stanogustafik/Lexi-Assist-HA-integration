@@ -109,6 +109,23 @@ const DOMAIN_SERVICES = {
   binary_sensor: [{ service: "binary_sensor.read", label: "svc.query", reply: "reply.query" }],
 };
 
+/** "Set" commands (value from a list or a number) live in the Attribute commands section since 1.3.2. */
+const ATTR_DEFS = Object.fromEntries(
+  Object.entries(DOMAIN_SERVICES).map(([dom, list]) => [dom, list.filter((d) => d.slot)])
+);
+const COLOR_MODES = ["hs", "rgb", "rgbw", "rgbww", "xy"];
+
+/** Lower-case, diacritics-free text for search and duplicate checks. */
+function foldText(value) {
+  return String(value ?? "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^\p{L}\p{N}\s{}%.-]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 const GROUP_COMMAND_SERVICES = [
   { service: "light.turn_on", domain: "light", label: "grp.light_on" },
   { service: "light.turn_off", domain: "light", label: "grp.light_off" },
@@ -146,7 +163,11 @@ class LexiAssistPanel extends HTMLElement {
     }
     this._selectedEntIdx = 0;
     this._selectedGrpIdx = 0;
+    this._selectedAttrIdx = 0;
     this._grpEntitySearch = "";
+    this._entQuery = "";
+    this._dirty = new Set(); // "ent:<id>" | "grp:<id>" | "attr:<id>" edited since the last save
+    this._saveCheck = null;
     this._comboSubtab = "phrases";
 
     this._modal = null; // null | "command" | "entity"
@@ -290,6 +311,9 @@ class LexiAssistPanel extends HTMLElement {
       if (this._workspace && !Array.isArray(this._workspace.groupCommands)) {
         this._workspace.groupCommands = [];
       }
+      if (this._workspace && !Array.isArray(this._workspace.attributeCommands)) {
+        this._workspace.attributeCommands = [];
+      }
       this._stats = res.stats;
       this._haEntities = res.ha_entities || [];
       this._conversationAgents = res.conversation_agents || [];
@@ -345,15 +369,27 @@ class LexiAssistPanel extends HTMLElement {
     }
   }
 
-  async _saveWorkspace() {
+  async _saveWorkspace(force = false) {
     if (!this._hass || !this._workspace) return;
+    const issues = this._collectSaveIssues(this._workspace);
+    if (issues.errors.length || (!force && issues.warnings.length)) {
+      this._saveCheck = issues;
+      this._modal = "savecheck";
+      this._render();
+      return;
+    }
     this._saving = true;
     this._render();
     try {
       const res = await this._hass.callWS({
         type: "lexi_assist/save_workspace",
-        workspace: this._workspace,
+        // keys starting with "_" (copy markers) are panel-only
+        workspace: JSON.parse(JSON.stringify(this._workspace, (k, v) => (k.startsWith("_") ? undefined : v))),
       });
+      this._dirty.clear();
+      ["entities", "groupCommands", "attributeCommands"].forEach((key) =>
+        (this._workspace[key] || []).forEach((rec) => delete rec._copyOf)
+      );
       this._stats = res.stats;
       this._statusMsg = this._t("status.saved", {
         count: res.stats.phrase_count,
@@ -636,6 +672,7 @@ class LexiAssistPanel extends HTMLElement {
       btn.onclick = () => {
         const eid = btn.getAttribute("data-toggle-grp-ent");
         grp.entityIds = grp.entityIds || [];
+        this._markDirty("grp", grp);
         if (grp.entityIds.includes(eid)) {
           grp.entityIds = grp.entityIds.filter((x) => x !== eid);
         } else {
@@ -651,20 +688,25 @@ class LexiAssistPanel extends HTMLElement {
 
   /** Domains offered in the command editor: built-in ones plus every domain present in this HA. */
   _commandDomains() {
-    const set = new Set(Object.keys(DOMAIN_SERVICES));
+    const builtIn = this._commandBuiltInDomains();
+    const set = new Set(builtIn);
     this._getLiveEntities().forEach((e) => set.add(e.domain));
     ((this._workspace && this._workspace.actions) || []).forEach((a) =>
       (a.domains || []).forEach((d) => set.add(d))
     );
-    const builtIn = Object.keys(DOMAIN_SERVICES);
     const extra = [...set].filter((d) => !builtIn.includes(d)).sort();
     return [...builtIn, ...extra];
+  }
+
+  /** Domains with built-in on/off-style commands (set commands live in the attribute section). */
+  _commandBuiltInDomains() {
+    return Object.keys(DOMAIN_SERVICES).filter((d) => DOMAIN_SERVICES[d].some((x) => !x.slot));
   }
 
   /** Build an editable draft of every command (built-in + custom) for the selected domain. */
   _initCmdDraft(ws) {
     const dom = this._cmdDomain;
-    const builtIn = DOMAIN_SERVICES[dom] || [];
+    const builtIn = (DOMAIN_SERVICES[dom] || []).filter((d) => !d.slot);
     const actions = (ws.actions || []).filter((a) => (a.domains || []).includes(dom));
     const items = builtIn.map((def) => {
       const existing = actions.find((a) => a.service === def.service);
@@ -770,14 +812,7 @@ class LexiAssistPanel extends HTMLElement {
           errors.push(call + " (JSON)");
           return;
         }
-        if (item.slot === "number" && !tpl.includes("{number}")) {
-          errors.push(call + " ({number})");
-          return;
-        }
-        if (item.slot === "option" && !tpl.includes("{option}")) {
-          errors.push(call + " ({option})");
-          return;
-        }
+        item.slot = "none"; // value commands are attribute commands since 1.3.2
         const serviceId = item.service || call + "@" + Math.random().toString(36).slice(2, 7);
         item.service = serviceId;
         record = {
@@ -838,14 +873,6 @@ class LexiAssistPanel extends HTMLElement {
       }
     });
     return errors;
-  }
-
-  // ---------- entity option rows ----------
-
-  _entitySlotRows(ent, service) {
-    ent.slotOptions = ent.slotOptions || {};
-    ent.slotOptions[service] = ent.slotOptions[service] || [];
-    return ent.slotOptions[service];
   }
 
   _render() {
@@ -998,6 +1025,9 @@ class LexiAssistPanel extends HTMLElement {
         .opt-row.off input:not([type=checkbox]) { opacity: 0.5; }
         @media (max-width: 640px) { .opt-row { grid-template-columns: 1fr; } }
         .slot-box { border: 1px dashed var(--divider-color, #cbd5e1); border-radius: 8px; padding: 10px; margin-top: 10px; }
+        .badge-copy { background: rgba(217,119,6,0.14); color: #b45309; }
+        .warn-list { margin: 8px 0 0; padding-left: 18px; font-size: 13px; }
+        .warn-list li { margin-bottom: 6px; }
         .badge { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 5px; background: rgba(3,105,161,0.1); color: var(--primary-color,#0369a1); margin-left: 6px; }
         table { width: 100%; border-collapse: collapse; font-size: 13px; }
         th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--divider-color, #e2e8f0); }
@@ -1029,6 +1059,7 @@ class LexiAssistPanel extends HTMLElement {
       <div class="tabs">
         <button class="tab ${this._tab === "entities" ? "active" : ""}" data-tab="entities">${this._escapeHtml(this._t("tab.entities"))} (${(ws.entities || []).length})</button>
         <button class="tab ${this._tab === "groups" ? "active" : ""}" data-tab="groups">${this._escapeHtml(this._t("tab.groups"))} (${(ws.groupCommands || []).length})</button>
+        <button class="tab ${this._tab === "attributes" ? "active" : ""}" data-tab="attributes">${this._escapeHtml(this._t("tab.attributes"))} (${(ws.attributeCommands || []).length})</button>
         <button class="tab ${this._tab === "commands" ? "active" : ""}" data-tab="commands">${this._escapeHtml(this._t("tab.commands"))} (${(ws.actions || []).length})</button>
         <button class="tab ${this._tab === "combinations" ? "active" : ""}" data-tab="combinations">${this._escapeHtml(this._t("tab.combinations"))} (${this._stats.phrase_count})</button>
         <button class="tab ${this._tab === "tester" ? "active" : ""}" data-tab="tester">${this._escapeHtml(this._t("tab.tester"))}</button>
@@ -1044,6 +1075,7 @@ class LexiAssistPanel extends HTMLElement {
 
         ${this._tab === "entities" ? this._renderEntitiesTab(ws) : ""}
         ${this._tab === "groups" ? this._renderGroupsTab(ws) : ""}
+        ${this._tab === "attributes" ? this._renderAttributesTab(ws) : ""}
         ${this._tab === "commands" ? this._renderCommandsTab(ws) : ""}
         ${this._tab === "combinations" ? this._renderCombinationsTab() : ""}
         ${this._tab === "tester" ? this._renderTesterTab() : ""}
@@ -1051,6 +1083,8 @@ class LexiAssistPanel extends HTMLElement {
 
       ${this._modal === "command" ? this._renderCommandModal(ws) : ""}
       ${this._modal === "entity" ? this._renderEntityModal(liveEntities.length) : ""}
+      ${this._modal === "savecheck" ? this._renderSaveCheckModal() : ""}
+      <datalist id="haEntList">${liveEntities.map((e) => '<option value="' + this._escapeHtml(e.entity_id) + '">' + this._escapeHtml(e.friendly_name) + "</option>").join("")}</datalist>
     `;
 
     this._bindEvents(ws);
@@ -1124,6 +1158,21 @@ class LexiAssistPanel extends HTMLElement {
         this._render();
       };
     }
+    const entSearch = $("entSearch");
+    if (entSearch) {
+      entSearch.oninput = (e) => {
+        this._entQuery = e.target.value;
+        const pos = e.target.selectionStart;
+        this._render();
+        const again = this.shadowRoot.getElementById("entSearch");
+        if (again) {
+          again.focus();
+          try { again.setSelectionRange(pos, pos); } catch {}
+        }
+      };
+    }
+    const entSearchClear = $("entSearchClear");
+    if (entSearchClear) entSearchClear.onclick = () => { this._entQuery = ""; this._render(); };
     $$("[data-select-ent]").forEach((b) => {
       b.onclick = () => { this._selectedEntIdx = Number(b.getAttribute("data-select-ent")); this._render(); };
     });
@@ -1131,6 +1180,18 @@ class LexiAssistPanel extends HTMLElement {
       el.onchange = (e) => {
         const idx = Number(el.getAttribute("data-ent-edit"));
         const field = el.getAttribute("data-field");
+        const rec = ws.entities[idx];
+        if (!rec) return;
+        this._markDirty("ent", rec);
+        if (field === "entityId") {
+          const eid = e.target.value.trim().toLowerCase();
+          rec.entityId = eid;
+          rec.domain = eid.split(".")[0] || rec.domain || "custom";
+          const meta = this._getLiveEntities().find((x) => x.entity_id === eid);
+          if (meta) rec.friendlyName = meta.friendly_name;
+          this._render();
+          return;
+        }
         if (field === "standaloneForms") {
           ws.entities[idx].standaloneForms = this._splitCsv(e.target.value);
         } else if (field.startsWith("resp:")) {
@@ -1150,6 +1211,35 @@ class LexiAssistPanel extends HTMLElement {
         }
       };
     });
+    const dupEntBtn = $("dupSelectedEntBtn");
+    if (dupEntBtn) {
+      dupEntBtn.onclick = () => {
+        const src = ws.entities[this._selectedEntIdx];
+        if (!src) return;
+        const copy = this._cloneRecord(src, "ent");
+        ws.entities.unshift(copy);
+        this._selectedEntIdx = 0;
+        this._entQuery = "";
+        this._statusMsg = this._t("status.copied");
+        this._render();
+      };
+    }
+    $$("[data-goto-attr]").forEach((b) => {
+      b.onclick = () => {
+        this._selectedAttrIdx = Number(b.getAttribute("data-goto-attr"));
+        this._tab = "attributes";
+        this._render();
+      };
+    });
+    const addAttrForEnt = $("addAttrForEntBtn");
+    if (addAttrForEnt) {
+      addAttrForEnt.onclick = () => {
+        const ent = ws.entities[this._selectedEntIdx];
+        this._newAttrCommand(ws, ent ? ent.entityId : "");
+        this._tab = "attributes";
+        this._render();
+      };
+    }
     const delEntBtn = $("delSelectedEntBtn");
     if (delEntBtn) {
       delEntBtn.onclick = () => {
@@ -1157,75 +1247,6 @@ class LexiAssistPanel extends HTMLElement {
         this._selectedEntIdx = Math.max(0, this._selectedEntIdx - 1);
         this._render();
       };
-    }
-
-    // Entities tab — per-entity option values (effects, modes, sources...)
-    const activeEnt = (ws.entities || [])[this._selectedEntIdx];
-    if (activeEnt && this._tab === "entities") {
-      $$("[data-eslot-edit]").forEach((el) => {
-        const [svc, rowIdx] = JSON.parse(el.getAttribute("data-eslot-edit"));
-        const field = el.getAttribute("data-field");
-        const handler = (e) => {
-          const rows = this._entitySlotRows(activeEnt, svc);
-          const row = rows[rowIdx];
-          if (!row) return;
-          if (field === "phrases") row.phrases = this._splitCsv(e.target.value);
-          else if (field === "value") row.value = e.target.value.trim();
-          else if (field === "enabled") {
-            if (e.target.checked) delete row.disabled;
-            else row.disabled = true;
-            el.closest(".opt-row")?.classList.toggle("off", !e.target.checked);
-          }
-        };
-        el.oninput = handler;
-        el.onchange = handler;
-      });
-      $$("[data-eslot-del]").forEach((b) => {
-        b.onclick = () => {
-          const [svc, rowIdx] = JSON.parse(b.getAttribute("data-eslot-del"));
-          this._entitySlotRows(activeEnt, svc).splice(rowIdx, 1);
-          this._render();
-        };
-      });
-      $$("[data-eslot-add]").forEach((b) => {
-        b.onclick = () => {
-          const svc = b.getAttribute("data-eslot-add");
-          this._entitySlotRows(activeEnt, svc).push({ value: "", phrases: [] });
-          this._render();
-        };
-      });
-      $$("[data-eslot-pick]").forEach((b) => {
-        b.onclick = () => {
-          const [svc, value, catalog] = JSON.parse(b.getAttribute("data-eslot-pick"));
-          const rows = this._entitySlotRows(activeEnt, svc);
-          if (!rows.some((r) => r.value === value)) {
-            rows.push({ value, phrases: catalog ? getCatalogPhrases(catalog, this._voiceLang, value) : [] });
-          }
-          this._render();
-        };
-      });
-      $$("[data-eslot-all]").forEach((b) => {
-        b.onclick = () => {
-          const [svc, attr, catalog] = JSON.parse(b.getAttribute("data-eslot-all"));
-          const rows = this._entitySlotRows(activeEnt, svc);
-          this._getLiveOptions(activeEnt.entityId, attr).forEach((value) => {
-            if (!rows.some((r) => r.value === value)) {
-              rows.push({ value, phrases: catalog ? getCatalogPhrases(catalog, this._voiceLang, value) : [] });
-            }
-          });
-          this._render();
-        };
-      });
-      $$("[data-eslot-db]").forEach((b) => {
-        b.onclick = () => {
-          const [svc, catalog] = JSON.parse(b.getAttribute("data-eslot-db"));
-          const rows = this._entitySlotRows(activeEnt, svc);
-          getCatalogOptions(catalog, this._voiceLang).forEach((opt) => {
-            if (!rows.some((r) => r.value === opt.value)) rows.push(opt);
-          });
-          this._render();
-        };
-      });
     }
 
     // Group Commands tab
@@ -1243,6 +1264,7 @@ class LexiAssistPanel extends HTMLElement {
           enabled: true,
           createdAt: Date.now(),
         });
+        this._markDirty("grp", ws.groupCommands[0]);
         this._selectedGrpIdx = 0;
         this._grpEntitySearch = "";
         this._render();
@@ -1261,6 +1283,7 @@ class LexiAssistPanel extends HTMLElement {
       const handleUpdate = (e) => {
         const grp = (ws.groupCommands || [])[idx];
         if (!grp) return;
+        this._markDirty("grp", grp);
         if (field === "phrases") {
           grp.phrases = this._splitCsv(e.target.value);
           grp.name = grp.phrases[0] || "";
@@ -1292,6 +1315,19 @@ class LexiAssistPanel extends HTMLElement {
         this._updateGroupEntityPickerDom(ws);
       };
     }
+    const dupGrpBtn = $("dupSelectedGrpBtn");
+    if (dupGrpBtn) {
+      dupGrpBtn.onclick = () => {
+        const src = (ws.groupCommands || [])[this._selectedGrpIdx];
+        if (!src) return;
+        ws.groupCommands.unshift(this._cloneRecord(src, "grp"));
+        this._selectedGrpIdx = 0;
+        this._grpEntitySearch = "";
+        this._statusMsg = this._t("status.copied");
+        this._render();
+      };
+    }
+    this._bindAttributeEvents(ws);
     const delGrpBtn = $("delSelectedGrpBtn");
     if (delGrpBtn) {
       delGrpBtn.onclick = () => {
@@ -1359,6 +1395,13 @@ class LexiAssistPanel extends HTMLElement {
     // Modals
     const closeBtn = $("closeModalBtn");
     if (closeBtn) closeBtn.onclick = () => { this._modal = null; this._render(); };
+
+    if (this._modal === "savecheck") {
+      const anyway = $("saveAnywayBtn");
+      if (anyway) anyway.onclick = () => { this._modal = null; this._saveCheck = null; this._saveWorkspace(true); };
+      const fix = $("saveCheckFixBtn");
+      if (fix) fix.onclick = () => { this._modal = null; this._saveCheck = null; this._render(); };
+    }
 
     if (this._modal === "command") {
       if (!this._cmdDraft || this._cmdDraft.domain !== this._cmdDomain) this._initCmdDraft(ws);
@@ -1545,6 +1588,7 @@ class LexiAssistPanel extends HTMLElement {
           };
           if (existingIdx >= 0) ws.entities[existingIdx] = record;
           else ws.entities.unshift(record);
+          this._markDirty("ent", record);
           this._selectedEntIdx = existingIdx >= 0 ? existingIdx : 0;
           this._modal = null;
           this._saveWorkspace();
@@ -1553,54 +1597,493 @@ class LexiAssistPanel extends HTMLElement {
     }
   }
 
-  /** Per-entity value editor for every "option" command of the entity's domain. */
-  _renderEntityOptionEditors(ws, ent) {
-    const optionActions = (ws.actions || []).filter(
-      (a) => a.slotType === "option" && a.enabled !== false && (a.domains || []).includes(ent.domain)
+  // ---------- copies, dirty tracking, duplicate checks ----------
+
+  _markDirty(kind, rec) {
+    if (rec && rec.id) this._dirty.add(kind + ":" + rec.id);
+  }
+
+  /** Deep copy of an entity / group / attribute record with a new id, marked as a copy. */
+  _cloneRecord(src, kind) {
+    const copy = JSON.parse(JSON.stringify(src, (k, v) => (k.startsWith("_") ? undefined : v)));
+    const prefix = kind === "ent" ? "ent-" : kind === "grp" ? "grp-" : "attr-";
+    copy.id = prefix + Date.now() + "-" + Math.random().toString(36).slice(2, 5);
+    copy.createdAt = Date.now();
+    delete copy.migratedFrom;
+    copy._copyOf = src.id;
+    this._markDirty(kind, copy);
+    return copy;
+  }
+
+  _entityMatchesQuery(ent) {
+    const q = foldText(this._entQuery);
+    if (!q) return true;
+    const hay = foldText(
+      [ent.entityId, ent.friendlyName, ent.spokenLabel, ...(ent.standaloneForms || []), ...(ent.forms || [])].join(" | ")
     );
-    const defs = (DOMAIN_SERVICES[ent.domain] || []).filter((d) => d.slot === "option");
-    if (!optionActions.length) {
-      if (!defs.length) return "";
-      return `<div class="slot-box"><div class="muted">${this._escapeHtml(
-        this._t("ent.opt_no_cmd", { list: defs.map((d) => this._t(d.label)).join(", ") })
-      )}</div></div>`;
+    return q.split(" ").every((part) => hay.includes(part));
+  }
+
+  /** Blocking errors (same entity twice) and duplicate phrase warnings for records edited since the last save. */
+  _collectSaveIssues(ws) {
+    const errors = [];
+    const warnings = [];
+    const entName = (e) => (e.friendlyName || e.entityId || "?") + (e._copyOf ? " (" + this._t("common.copy_badge") + ")" : "");
+
+    const byId = new Map();
+    (ws.entities || []).forEach((e) => {
+      const id = String(e.entityId || "").trim().toLowerCase();
+      if (!id) return;
+      if (!byId.has(id)) byId.set(id, []);
+      byId.get(id).push(e);
+    });
+    byId.forEach((list, id) => {
+      if (list.length > 1) errors.push(this._t("check.dup_entity", { id, names: list.map(entName).join(", ") }));
+    });
+
+    const seen = new Set();
+    const warn = (phrase, a, b) => {
+      const key = [foldText(phrase), ...[a, b].sort()].join("|");
+      if (seen.has(key)) return;
+      seen.add(key);
+      warnings.push(this._t("check.dup_alias", { phrase, a, b }));
+    };
+    const dirty = (kind, rec) => this._dirty.has(kind + ":" + rec.id);
+
+    // Entities: active aliases combine with verbs, direct/passive forms are whole phrases.
+    const cat = (e) => (e.mode === "direct" || e.mode === "passive" ? "S" : "A");
+    const forms = (e) => [...(e.standaloneForms || []), ...(e.forms || [])].filter((f) => String(f).trim());
+    const ents = ws.entities || [];
+    ents.forEach((e) => {
+      if (!dirty("ent", e)) return;
+      forms(e).forEach((f) => {
+        const k = foldText(f);
+        ents.forEach((o) => {
+          if (o === e || cat(o) !== cat(e)) return;
+          if (forms(o).some((x) => foldText(x) === k)) warn(f, entName(e), entName(o));
+        });
+        if (cat(e) === "S") {
+          (ws.groupCommands || []).forEach((g) => {
+            if ((g.phrases || []).some((x) => foldText(x) === k)) warn(f, entName(e), this._groupName(g));
+          });
+        }
+      });
+    });
+
+    // Group commands: phrases against other groups and whole-phrase entities.
+    const groups = ws.groupCommands || [];
+    groups.forEach((g) => {
+      if (!dirty("grp", g)) return;
+      (g.phrases || []).forEach((p) => {
+        const k = foldText(p);
+        if (!k) return;
+        groups.forEach((o) => {
+          if (o !== g && (o.phrases || []).some((x) => foldText(x) === k)) warn(p, this._groupName(g), this._groupName(o));
+        });
+        ents.forEach((o) => {
+          if (cat(o) === "S" && forms(o).some((x) => foldText(x) === k)) warn(p, this._groupName(g), entName(o));
+        });
+      });
+    });
+
+    // Attribute commands: same phrase on another entity, or on the same entity and attribute.
+    const attrs = ws.attributeCommands || [];
+    attrs.forEach((c) => {
+      if (!dirty("attr", c)) return;
+      (c.phrases || []).forEach((p) => {
+        const k = foldText(p);
+        if (!k) return;
+        attrs.forEach((o) => {
+          if (o === c) return;
+          const clash = o.entityId !== c.entityId || o.attribute === c.attribute;
+          if (clash && (o.phrases || []).some((x) => foldText(x) === k)) warn(p, this._attrName(c), this._attrName(o));
+        });
+      });
+    });
+    return { errors, warnings };
+  }
+
+  _groupName(g) {
+    return (g.phrases && g.phrases[0]) || g.name || this._t("grp.untitled");
+  }
+
+  _renderSaveCheckModal() {
+    const c = this._saveCheck || { errors: [], warnings: [] };
+    const blocked = c.errors.length > 0;
+    return `<div class="backdrop"><div class="modal" role="dialog" aria-modal="true" style="max-width:560px;">
+      <h2 style="margin:0 0 8px;font-size:16px;">${this._escapeHtml(this._t(blocked ? "check.title_errors" : "check.title_warn"))}</h2>
+      ${blocked ? `<ul class="warn-list" style="color:#dc2626;">${c.errors.map((x) => "<li>" + this._escapeHtml(x) + "</li>").join("")}</ul>` : ""}
+      ${c.warnings.length ? `<div class="muted" style="margin-top:10px;">${this._escapeHtml(this._t("check.warn_intro"))}</div>
+        <ul class="warn-list">${c.warnings.map((x) => "<li>" + this._escapeHtml(x) + "</li>").join("")}</ul>` : ""}
+      <div class="row" style="justify-content:flex-end;margin-top:16px;">
+        <button class="btn btn-sec" id="saveCheckFixBtn">${this._escapeHtml(this._t("check.edit"))}</button>
+        ${blocked ? "" : `<button class="btn" id="saveAnywayBtn">${this._escapeHtml(this._t("check.save_anyway"))}</button>`}
+      </div>
+    </div></div>`;
+  }
+
+  // ---------- attribute commands (1.3.2) ----------
+
+  _attrDef(key) {
+    for (const [domain, list] of Object.entries(ATTR_DEFS)) {
+      const def = list.find((d) => d.service === key);
+      if (def) return { ...def, domain };
     }
-    return optionActions
-      .map((act) => {
-        const svc = act.service;
-        const def = this._serviceDef(ent.domain, svc);
-        const attr = act.slotAttribute || (def && def.attr) || "";
-        const catalog = act.slotCatalog || (def && def.catalog) || "";
-        const rows = ((ent.slotOptions || {})[svc]) || [];
-        const live = this._getLiveOptions(ent.entityId, attr);
-        const used = new Set(rows.map((r) => r.value));
-        const globalOpts = (act.slotOptions || []).filter((o) => o.value);
-        const k = (v) => this._escapeHtml(JSON.stringify(v));
-        return `<div class="slot-box">
-          <div class="row" style="margin-bottom:6px;">
-            <strong style="font-size:13px;">${this._escapeHtml(this._actionLabel(act, ent.domain))}<span class="badge mono">${this._escapeHtml(act.slotField || "{option}")}</span></strong>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              ${live.length ? `<button class="btn btn-sec btn-sm" data-eslot-all="${k([svc, attr, catalog])}">⤓ ${this._escapeHtml(this._t("ent.opt_all_live", { count: live.length }))}</button>` : ""}
-              ${catalog ? `<button class="btn btn-sec btn-sm" data-eslot-db="${k([svc, catalog])}">📚 ${this._escapeHtml(this._t("opt.from_db"))}</button>` : ""}
-              <button class="btn btn-sec btn-sm" data-eslot-add="${this._escapeHtml(svc)}">+ ${this._escapeHtml(this._t("opt.add_manual"))}</button>
-            </div>
-          </div>
-          ${live.length ? `<div class="muted" style="margin-bottom:4px;">${this._escapeHtml(this._t("ent.opt_live", { attr }))}</div>
-            <div class="chip-list">${live.map((v) => `<button type="button" class="chip ${used.has(v) ? "used" : ""}" data-eslot-pick="${k([svc, v, catalog])}">${used.has(v) ? "✓ " : "+ "}${this._escapeHtml(v)}</button>`).join("")}</div>` : attr ? `<div class="muted" style="margin-bottom:6px;">${this._escapeHtml(this._t("ent.opt_no_live", { attr }))}</div>` : ""}
-          ${globalOpts.length ? `<div class="muted" style="margin-bottom:6px;">${this._escapeHtml(this._t("ent.opt_global"))} ${globalOpts.map((o) => this._escapeHtml(o.value)).join(", ")}</div>` : ""}
-          ${rows.length ? `<div class="opt-row muted" style="margin-bottom:2px;"><span>${this._escapeHtml(this._t("opt.value"))}</span><span>${this._escapeHtml(this._t("opt.aliases"))}</span><span></span></div>` : ""}
-          ${rows.map((r, i) => `<div class="opt-row ${r.disabled ? "off" : ""}">
-              <input class="mono" value="${this._escapeHtml(r.value)}" data-eslot-edit="${k([svc, i])}" data-field="value" placeholder="${this._escapeHtml(this._t("opt.value_ph"))}" />
-              <input value="${this._escapeHtml((r.phrases || []).join(", "))}" data-eslot-edit="${k([svc, i])}" data-field="phrases" placeholder="${this._escapeHtml(this._t("opt.aliases_ph", { value: r.value || "…" }))}" />
-              <span style="display:flex;gap:6px;align-items:center;white-space:nowrap;">
-                <input type="checkbox" style="width:auto;" title="${this._escapeHtml(this._t("opt.enabled"))}" ${r.disabled ? "" : "checked"} data-eslot-edit="${k([svc, i])}" data-field="enabled" />
-                <button class="chip-x" title="${this._escapeHtml(this._t("common.remove"))}" data-eslot-del="${k([svc, i])}">×</button>
-              </span>
-            </div>`).join("")}
-          ${!rows.length && !globalOpts.length ? `<div class="muted">${this._escapeHtml(this._t("ent.opt_empty"))}</div>` : ""}
-        </div>`;
+    return null;
+  }
+
+  /** Built-in attributes the entity supports (all of its domain when HA does not report it). */
+  _attrDefsForEntity(entityId) {
+    const dom = String(entityId || "").split(".")[0];
+    const defs = ATTR_DEFS[dom] || [];
+    const st = this._hass && this._hass.states ? this._hass.states[entityId] : null;
+    if (!st) return defs;
+    const a = st.attributes || {};
+    const modes = Array.isArray(a.supported_color_modes) ? a.supported_color_modes : null;
+    return defs.filter((d) => {
+      if (d.attr) return Array.isArray(a[d.attr]) && a[d.attr].length > 0;
+      if (d.field === "color_name") return !modes || modes.some((m) => COLOR_MODES.includes(m));
+      if (d.field === "brightness_pct") return !modes || modes.some((m) => m !== "onoff");
+      return true;
+    });
+  }
+
+  _attrName(cmd) {
+    const def = this._attrDef(cmd.attribute);
+    const what = def ? this._t(def.label) : cmd.name || cmd.callService || this._t("attr.custom");
+    const meta = this._getLiveEntities().find((x) => x.entity_id === cmd.entityId);
+    return what + " · " + (cmd.spokenLabel || (meta && meta.friendly_name) || cmd.entityId || "?");
+  }
+
+  _applyAttrDef(cmd, def) {
+    // A reply still equal to a built-in default follows the new attribute ({number} vs {option}).
+    const reply = String(cmd.responseTemplate || "").trim();
+    if (reply && [this._ex("reply.set_number"), this._ex("reply.set_option")].includes(reply)) {
+      cmd.responseTemplate = "";
+    }
+    cmd.attribute = def.service;
+    cmd.name = this._t(def.label);
+    cmd.callService = def.call || def.service;
+    cmd.field = def.field;
+    cmd.slot = def.slot;
+    cmd.numberSuffixes = def.slot === "number" ? [...(def.suffixes || [])] : [];
+    cmd.attr = def.attr || "";
+    cmd.catalog = def.catalog || "";
+    cmd.dataTemplate = JSON.stringify({ [def.field]: def.slot === "number" ? "{number}" : "{option}" });
+    if (!String(cmd.responseTemplate || "").trim()) cmd.responseTemplate = this._ex(def.reply);
+  }
+
+  _attrIncomplete(cmd) {
+    return (
+      !cmd.entityId ||
+      !cmd.callService ||
+      !(cmd.phrases || []).length ||
+      (cmd.slot !== "number" && !(cmd.values || []).some((v) => v.value && !v.disabled))
+    );
+  }
+
+  _newAttrCommand(ws, entityId) {
+    ws.attributeCommands = ws.attributeCommands || [];
+    const meta = this._getLiveEntities().find((x) => x.entity_id === entityId);
+    const ent = (ws.entities || []).find((e) => e.entityId === entityId);
+    const cmd = {
+      id: "attr-" + Date.now() + "-" + Math.random().toString(36).slice(2, 5),
+      entityId: entityId || "",
+      attribute: "",
+      name: "",
+      callService: "",
+      field: "",
+      slot: "option",
+      dataTemplate: "",
+      numberSuffixes: [],
+      attr: "",
+      catalog: "",
+      spokenLabel: (ent && ent.spokenLabel) || (meta && meta.friendly_name) || "",
+      phrases: [],
+      values: [],
+      responseTemplate: "",
+      enabled: true,
+      createdAt: Date.now(),
+    };
+    const first = entityId ? this._attrDefsForEntity(entityId)[0] : null;
+    if (first) this._applyAttrDef(cmd, first);
+    ws.attributeCommands.unshift(cmd);
+    this._markDirty("attr", cmd);
+    this._selectedAttrIdx = 0;
+    return cmd;
+  }
+
+  /** Short summary in the entity editor with a shortcut to the attribute section. */
+  _renderEntityAttributeSummary(ws, ent) {
+    const list = (ws.attributeCommands || [])
+      .map((c, idx) => ({ c, idx }))
+      .filter(({ c }) => c.entityId === ent.entityId);
+    const canAdd = (ATTR_DEFS[ent.domain] || []).length > 0 || list.length > 0;
+    if (!canAdd) return "";
+    return `<div class="slot-box">
+      <div class="row" style="margin-bottom:6px;">
+        <strong style="font-size:13px;">${this._escapeHtml(this._t("ent.attr_title"))}</strong>
+        <button class="btn btn-sec btn-sm" id="addAttrForEntBtn">+ ${this._escapeHtml(this._t("ent.attr_add"))}</button>
+      </div>
+      ${list.length
+        ? list.map(({ c, idx }) => `<button type="button" class="sugg-item" data-goto-attr="${idx}"><span><strong>${this._escapeHtml(this._attrName(c))}</strong><span class="muted"> — ${this._escapeHtml((c.phrases || []).slice(0, 2).join(", ") || "…")}</span></span><span class="muted">→</span></button>`).join("")
+        : `<div class="muted">${this._escapeHtml(this._t("ent.attr_none"))}</div>`}
+    </div>`;
+  }
+
+  _renderAttrValues(cmd, idx) {
+    const k = (v) => this._escapeHtml(JSON.stringify(v));
+    const rows = cmd.values || [];
+    const live = this._getLiveOptions(cmd.entityId, cmd.attr);
+    const used = new Set(rows.map((r) => r.value));
+    return `<div class="slot-box">
+      <div class="row" style="margin-bottom:6px;">
+        <strong style="font-size:13px;">${this._escapeHtml(this._t("attr.values"))}<span class="badge mono">${this._escapeHtml(cmd.field || "{option}")}</span></strong>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          ${live.length ? `<button class="btn btn-sec btn-sm" data-aval-all="${idx}">⤓ ${this._escapeHtml(this._t("ent.opt_all_live", { count: live.length }))}</button>` : ""}
+          ${cmd.catalog ? `<button class="btn btn-sec btn-sm" data-aval-db="${idx}">📚 ${this._escapeHtml(this._t("opt.from_db"))}</button>` : ""}
+          <button class="btn btn-sec btn-sm" data-aval-add="${idx}">+ ${this._escapeHtml(this._t("opt.add_manual"))}</button>
+        </div>
+      </div>
+      ${live.length ? `<div class="muted" style="margin-bottom:4px;">${this._escapeHtml(this._t("ent.opt_live", { attr: cmd.attr }))}</div>
+        <div class="chip-list">${live.map((v) => `<button type="button" class="chip ${used.has(v) ? "used" : ""}" data-aval-pick="${k([idx, v])}">${used.has(v) ? "✓ " : "+ "}${this._escapeHtml(v)}</button>`).join("")}</div>` : cmd.attr ? `<div class="muted" style="margin-bottom:6px;">${this._escapeHtml(this._t("ent.opt_no_live", { attr: cmd.attr }))}</div>` : ""}
+      ${rows.length ? `<div class="opt-row muted" style="margin-bottom:2px;"><span>${this._escapeHtml(this._t("opt.value"))}</span><span>${this._escapeHtml(this._t("opt.aliases"))}</span><span></span></div>` : ""}
+      ${rows.map((r, i) => `<div class="opt-row ${r.disabled ? "off" : ""}">
+          <input class="mono" value="${this._escapeHtml(r.value)}" data-aval-edit="${k([idx, i])}" data-field="value" placeholder="${this._escapeHtml(this._t("opt.value_ph"))}" />
+          <input value="${this._escapeHtml((r.phrases || []).join(", "))}" data-aval-edit="${k([idx, i])}" data-field="phrases" placeholder="${this._escapeHtml(this._t("opt.aliases_ph", { value: r.value || "…" }))}" />
+          <span style="display:flex;gap:6px;align-items:center;white-space:nowrap;">
+            <input type="checkbox" style="width:auto;" title="${this._escapeHtml(this._t("opt.enabled"))}" ${r.disabled ? "" : "checked"} data-aval-edit="${k([idx, i])}" data-field="enabled" />
+            <button class="chip-x" title="${this._escapeHtml(this._t("common.remove"))}" data-aval-del="${k([idx, i])}">×</button>
+          </span>
+        </div>`).join("")}
+      ${!rows.length ? `<div class="muted">${this._escapeHtml(this._t("ent.opt_empty"))}</div>` : ""}
+    </div>`;
+  }
+
+  /** A few sentences the command will understand, for orientation. */
+  _attrExamples(cmd) {
+    const phrases = (cmd.phrases || []).slice(0, 2);
+    if (!phrases.length) return [];
+    if (cmd.slot === "number") {
+      return phrases.map((p) => (p.includes("{value}") ? p.replace("{value}", "50") : p + " 50"));
+    }
+    const vals = (cmd.values || []).filter((v) => v.value && !v.disabled).slice(0, 2);
+    const out = [];
+    phrases.forEach((p) =>
+      vals.forEach((v) => {
+        const said = (v.phrases && v.phrases[0]) || String(v.value).replace(/_/g, " ");
+        out.push(p.includes("{value}") ? p.replace("{value}", said) : p + " " + said);
       })
-      .join("");
+    );
+    return out.slice(0, 4);
+  }
+
+  _renderAttributesTab(ws) {
+    const cmds = ws.attributeCommands || [];
+    const active = cmds[this._selectedAttrIdx] || cmds[0] || null;
+    const activeIdx = active ? cmds.indexOf(active) : -1;
+    if (activeIdx >= 0) this._selectedAttrIdx = activeIdx;
+    const k = (v) => this._escapeHtml(JSON.stringify(v));
+    let editor = '<div class="muted">' + this._escapeHtml(this._t("attr.pick_hint")) + "</div>";
+    if (active) {
+      const supported = active.entityId ? this._attrDefsForEntity(active.entityId) : [];
+      const curDef = this._attrDef(active.attribute);
+      const offered = curDef && !supported.some((d) => d.service === curDef.service) ? [curDef, ...supported] : supported;
+      const isCustom = !curDef && Boolean(active.attribute || active.callService);
+      const examples = this._attrExamples(active);
+      editor = `
+        <div class="row" style="padding-bottom:12px;margin-bottom:14px;border-bottom:1px solid var(--divider-color,#e2e8f0);">
+          <div>
+            <div style="font-size:16px;font-weight:700;">${this._escapeHtml(this._attrName(active))}</div>
+            <div class="mono muted">${this._escapeHtml(active.callService || "—")}${active.field ? " · " + this._escapeHtml(active.field) : ""}</div>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button class="btn btn-sec" id="dupSelectedAttrBtn">${this._escapeHtml(this._t("common.duplicate"))}</button>
+            <button class="btn btn-danger" id="delSelectedAttrBtn">${this._escapeHtml(this._t("common.remove"))}</button>
+          </div>
+        </div>
+        ${active._copyOf ? '<div class="slot-box" style="margin:0 0 14px;border-color:#d97706;">' + this._escapeHtml(this._t("attr.copy_hint")) + "</div>" : ""}
+        <div class="grid2" style="margin-bottom:12px;">
+          <div><label>${this._escapeHtml(this._t("attr.entity"))}</label><input class="mono" list="haEntList" value="${this._escapeHtml(active.entityId)}" data-attr-edit="${activeIdx}" data-field="entityId" placeholder="${this._escapeHtml(this._t("attr.entity_ph"))}" /></div>
+          <div>
+            <label>${this._escapeHtml(this._t("attr.attribute"))}</label>
+            <select data-attr-edit="${activeIdx}" data-field="attribute">
+              ${!curDef && !isCustom ? `<option value="" selected>—</option>` : ""}
+              ${offered.map((d) => `<option value="${this._escapeHtml(d.service)}" ${curDef && curDef.service === d.service ? "selected" : ""}>${this._escapeHtml(this._t(d.label))}</option>`).join("")}
+              <option value="custom" ${isCustom ? "selected" : ""}>${this._escapeHtml(this._t("attr.custom"))}</option>
+            </select>
+            ${active.entityId && !supported.length ? `<div class="muted" style="margin-top:4px;">${this._escapeHtml(this._t("attr.no_attr"))}</div>` : ""}
+          </div>
+          ${isCustom ? `
+            <div><label>${this._escapeHtml(this._t("cmd.custom_service"))}</label><input class="mono" value="${this._escapeHtml(active.callService)}" data-attr-edit="${activeIdx}" data-field="callService" placeholder="light.turn_on" /></div>
+            <div><label>${this._escapeHtml(this._t("attr.custom_field"))}</label><input class="mono" value="${this._escapeHtml(active.field)}" data-attr-edit="${activeIdx}" data-field="field" placeholder="effect" /></div>
+            <div>
+              <label>${this._escapeHtml(this._t("attr.custom_slot"))}</label>
+              <select data-attr-edit="${activeIdx}" data-field="slot">
+                <option value="option" ${active.slot !== "number" ? "selected" : ""}>${this._escapeHtml(this._t("cmd.slot_option"))}</option>
+                <option value="number" ${active.slot === "number" ? "selected" : ""}>${this._escapeHtml(this._t("cmd.slot_number"))}</option>
+              </select>
+            </div>
+            ${active.slot !== "number" ? `<div><label>${this._escapeHtml(this._t("cmd.custom_attr"))}</label><input class="mono" value="${this._escapeHtml(active.attr)}" data-attr-edit="${activeIdx}" data-field="attr" placeholder="effect_list" /></div>` : "<div></div>"}
+          ` : ""}
+          <div><label>${this._escapeHtml(this._t("ent.spoken_name"))} ({spoken_label})</label><input value="${this._escapeHtml(active.spokenLabel || "")}" data-attr-edit="${activeIdx}" data-field="spokenLabel" placeholder="${this._escapeHtml(this._eg("ex.spoken_name"))}" /></div>
+          <div><label>&nbsp;</label><label style="display:flex;align-items:center;gap:6px;margin:8px 0 0;"><input type="checkbox" style="width:auto;" ${active.enabled !== false ? "checked" : ""} data-attr-edit="${activeIdx}" data-field="enabled" /> ${this._escapeHtml(this._t("opt.enabled"))}</label></div>
+        </div>
+        <div style="margin-bottom:12px;">
+          <label>${this._escapeHtml(this._t("attr.phrases"))}</label>
+          <input value="${this._escapeHtml((active.phrases || []).join(", "))}" data-attr-edit="${activeIdx}" data-field="phrases" placeholder="${this._escapeHtml(this._eg(active.slot === "number" ? "ex.attr_phrases_number" : "ex.attr_phrases_option"))}" />
+          <div class="muted" style="margin-top:4px;">${this._escapeHtml(this._t(active.slot === "number" ? "attr.phrases_hint_number" : "attr.phrases_hint_option"))}</div>
+        </div>
+        ${active.slot === "number" ? "" : this._renderAttrValues(active, activeIdx)}
+        <div style="margin-top:12px;">
+          <label>${this._escapeHtml(this._t("attr.reply"))}</label>
+          <input value="${this._escapeHtml(active.responseTemplate || "")}" data-attr-edit="${activeIdx}" data-field="responseTemplate" placeholder="${this._escapeHtml(this._t("cmd.reply_ph"))}" />
+          <div class="muted" style="margin-top:4px;">${this._escapeHtml(this._t(active.slot === "number" ? "attr.reply_hint_number" : "attr.reply_hint_option"))}</div>
+        </div>
+        ${examples.length ? `<div class="slot-box"><div class="muted" style="margin-bottom:4px;">${this._escapeHtml(this._t("attr.examples"))}</div>${examples.map((x) => "<div>„" + this._escapeHtml(x) + "“</div>").join("")}</div>` : ""}
+      `;
+    }
+    return `
+      <div class="row" style="margin-bottom:14px;">
+        <div class="muted" style="flex:1;min-width:240px;">${this._escapeHtml(this._t("attr.intro"))}</div>
+        <button class="btn" id="newAttrBtn">+ ${this._escapeHtml(this._t("attr.new"))}</button>
+      </div>
+      <div class="split">
+        <div class="card" style="padding:0;overflow:hidden;">
+          ${cmds.length === 0 ? '<div style="padding:24px;text-align:center;" class="muted">' + this._escapeHtml(this._t("attr.empty_list")) + "</div>" : cmds.map((c, idx) => `
+            <button class="list-btn ${idx === activeIdx ? "active" : ""}" data-select-attr="${idx}">
+              <div style="font-weight:600;font-size:13px;">${this._escapeHtml(this._attrName(c))}${c._copyOf ? '<span class="badge badge-copy">' + this._escapeHtml(this._t("common.copy_badge")) + "</span>" : ""}${this._attrIncomplete(c) ? '<span class="badge badge-copy">' + this._escapeHtml(this._t("attr.incomplete")) + "</span>" : ""}${c.enabled === false ? '<span class="badge">' + this._escapeHtml(this._t("attr.disabled")) + "</span>" : ""}</div>
+              <div class="mono muted">${this._escapeHtml(c.entityId || "—")}</div>
+              <div class="muted" style="margin-top:3px;">${this._escapeHtml((c.phrases || []).slice(0, 3).join(", "))}</div>
+            </button>`).join("")}
+        </div>
+        <div class="card">${editor}</div>
+      </div>
+    `;
+  }
+
+  _bindAttributeEvents(ws) {
+    if (this._tab !== "attributes") return;
+    const $ = (id) => this.shadowRoot.getElementById(id);
+    const $$ = (sel) => this.shadowRoot.querySelectorAll(sel);
+    const cmds = ws.attributeCommands || (ws.attributeCommands = []);
+    const newBtn = $("newAttrBtn");
+    if (newBtn) newBtn.onclick = () => { this._newAttrCommand(ws, ""); this._render(); };
+    $$("[data-select-attr]").forEach((b) => {
+      b.onclick = () => { this._selectedAttrIdx = Number(b.getAttribute("data-select-attr")); this._render(); };
+    });
+    const dup = $("dupSelectedAttrBtn");
+    if (dup) {
+      dup.onclick = () => {
+        const src = cmds[this._selectedAttrIdx];
+        if (!src) return;
+        cmds.unshift(this._cloneRecord(src, "attr"));
+        this._selectedAttrIdx = 0;
+        this._statusMsg = this._t("status.copied");
+        this._render();
+      };
+    }
+    const del = $("delSelectedAttrBtn");
+    if (del) {
+      del.onclick = () => {
+        cmds.splice(this._selectedAttrIdx, 1);
+        this._selectedAttrIdx = Math.max(0, this._selectedAttrIdx - 1);
+        this._render();
+      };
+    }
+    $$("[data-attr-edit]").forEach((el) => {
+      const cmd = cmds[Number(el.getAttribute("data-attr-edit"))];
+      const field = el.getAttribute("data-field");
+      el.onchange = (e) => {
+        if (!cmd) return;
+        this._markDirty("attr", cmd);
+        const val = e.target.value;
+        if (field === "phrases") {
+          cmd.phrases = this._splitCsv(val);
+        } else if (field === "enabled") {
+          cmd.enabled = e.target.checked;
+        } else if (field === "entityId") {
+          const eid = val.trim().toLowerCase();
+          const prevDom = String(cmd.entityId || "").split(".")[0];
+          cmd.entityId = eid;
+          const meta = this._getLiveEntities().find((x) => x.entity_id === eid);
+          const ent = (ws.entities || []).find((x) => x.entityId === eid);
+          if (!cmd.spokenLabel || cmd._copyOf || prevDom !== eid.split(".")[0]) {
+            cmd.spokenLabel = (ent && ent.spokenLabel) || (meta && meta.friendly_name) || cmd.spokenLabel;
+          }
+          const supported = this._attrDefsForEntity(eid);
+          const curDef = this._attrDef(cmd.attribute);
+          if (supported.length && (!cmd.attribute || (curDef && curDef.domain !== eid.split(".")[0]))) {
+            this._applyAttrDef(cmd, supported[0]);
+          }
+        } else if (field === "attribute") {
+          if (val === "custom") {
+            cmd.attribute = "custom";
+            if (this._attrDef(cmd.callService) || !cmd.callService) cmd.callService = (cmd.entityId.split(".")[0] || "light") + ".turn_on";
+          } else {
+            const def = this._attrDef(val);
+            if (def) {
+              if (cmd.attribute !== def.service) cmd.values = [];
+              this._applyAttrDef(cmd, def);
+            }
+          }
+        } else if (field === "field" || field === "slot") {
+          cmd[field] = val.trim();
+          cmd.dataTemplate = cmd.field ? JSON.stringify({ [cmd.field]: cmd.slot === "number" ? "{number}" : "{option}" }) : "";
+          cmd.numberSuffixes = cmd.slot === "number" ? [...TEMP_SUFFIXES, ...PCT_SUFFIXES] : [];
+        } else {
+          cmd[field] = field === "callService" || field === "attr" ? val.trim() : val;
+        }
+        this._render();
+      };
+    });
+    const active = cmds[this._selectedAttrIdx];
+    if (!active) return;
+    const rowsOf = () => (active.values = active.values || []);
+    const addValue = (value) => {
+      if (rowsOf().some((r) => r.value === value)) return;
+      rowsOf().push({ value, phrases: active.catalog ? getCatalogPhrases(active.catalog, this._voiceLang, value) : [] });
+    };
+    const touch = () => this._markDirty("attr", active);
+    $$("[data-aval-edit]").forEach((el) => {
+      const [, rowIdx] = JSON.parse(el.getAttribute("data-aval-edit"));
+      const field = el.getAttribute("data-field");
+      const handler = (e) => {
+        const row = rowsOf()[rowIdx];
+        if (!row) return;
+        touch();
+        if (field === "phrases") row.phrases = this._splitCsv(e.target.value);
+        else if (field === "value") row.value = e.target.value.trim();
+        else if (field === "enabled") {
+          if (e.target.checked) delete row.disabled;
+          else row.disabled = true;
+          el.closest(".opt-row")?.classList.toggle("off", !e.target.checked);
+        }
+      };
+      el.oninput = handler;
+      el.onchange = handler;
+    });
+    $$("[data-aval-del]").forEach((b) => {
+      b.onclick = () => { touch(); rowsOf().splice(JSON.parse(b.getAttribute("data-aval-del"))[1], 1); this._render(); };
+    });
+    $$("[data-aval-add]").forEach((b) => {
+      b.onclick = () => { touch(); rowsOf().push({ value: "", phrases: [] }); this._render(); };
+    });
+    $$("[data-aval-pick]").forEach((b) => {
+      b.onclick = () => { touch(); addValue(JSON.parse(b.getAttribute("data-aval-pick"))[1]); this._render(); };
+    });
+    $$("[data-aval-all]").forEach((b) => {
+      b.onclick = () => { touch(); this._getLiveOptions(active.entityId, active.attr).forEach(addValue); this._render(); };
+    });
+    $$("[data-aval-db]").forEach((b) => {
+      b.onclick = () => {
+        touch();
+        getCatalogOptions(active.catalog, this._voiceLang).forEach((opt) => {
+          if (!rowsOf().some((r) => r.value === opt.value)) rowsOf().push(opt);
+        });
+        this._render();
+      };
+    });
   }
 
   _renderEntitiesTab(ws) {
@@ -1608,7 +2091,9 @@ class LexiAssistPanel extends HTMLElement {
     const total = allEntities.length;
     const list = allEntities
       .map((ent, idx) => ({ ent, idx }))
-      .filter(({ ent }) => this._entFilter === "all" || (ent.mode || "active") === this._entFilter);
+      .filter(({ ent }) => this._entFilter === "all" || (ent.mode || "active") === this._entFilter)
+      .filter(({ ent }) => this._entityMatchesQuery(ent));
+    const query = this._entQuery.trim();
 
     list.sort((a, b) => {
       if (this._entSort === "newest") {
@@ -1651,7 +2136,8 @@ class LexiAssistPanel extends HTMLElement {
       });
     });
 
-    const active = allEntities[this._selectedEntIdx] || list[0]?.ent || null;
+    const selectedVisible = list.some(({ idx }) => idx === this._selectedEntIdx);
+    const active = (selectedVisible ? allEntities[this._selectedEntIdx] : list[0]?.ent) || null;
     const activeIdx = active ? allEntities.indexOf(active) : -1;
     if (activeIdx >= 0) this._selectedEntIdx = activeIdx;
 
@@ -1664,12 +2150,13 @@ class LexiAssistPanel extends HTMLElement {
     return `
       <div class="row" style="margin-bottom:14px;">
         <div class="seg">
-          <button class="${this._entFilter === "all" ? "active" : ""}" data-ent-filter="all">${this._escapeHtml(this._t("filter.all"))} (${allEntities.length})</button>
+          <button class="${this._entFilter === "all" ? "active" : ""}" data-ent-filter="all">${this._escapeHtml(this._t("filter.all"))} (${query ? this._escapeHtml(this._t("filter.count", { shown: list.length, total: allEntities.length })) : allEntities.length})</button>
           <button class="${this._entFilter === "active" ? "active" : ""}" data-ent-filter="active">${this._escapeHtml(this._t("filter.active"))}</button>
           <button class="${this._entFilter === "direct" ? "active" : ""}" data-ent-filter="direct">${this._escapeHtml(this._t("filter.direct"))}</button>
           <button class="${this._entFilter === "passive" ? "active" : ""}" data-ent-filter="passive">${this._escapeHtml(this._t("filter.passive"))}</button>
         </div>
-        <div style="display:flex;align-items:center;gap:8px;">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <input id="entSearch" type="search" value="${this._escapeHtml(this._entQuery)}" placeholder="🔍 ${this._escapeHtml(this._t("ent.search_ph"))}" aria-label="${this._escapeHtml(this._t("ent.search_ph"))}" style="width:220px;padding:6px 10px;font-size:12px;" />
           <label for="entSortSel" style="margin:0;white-space:nowrap;">${this._escapeHtml(this._t("sort.label"))}</label>
           <select id="entSortSel" style="width:auto;min-width:170px;padding:6px 10px;font-size:12px;">
             <option value="newest" ${this._entSort === "newest" ? "selected" : ""}>${this._escapeHtml(this._t("sort.newest"))}</option>
@@ -1684,9 +2171,11 @@ class LexiAssistPanel extends HTMLElement {
 
       <div class="split">
         <div class="card" style="padding:0;overflow:hidden;">
-          ${list.length === 0 ? '<div style="padding:24px;text-align:center;" class="muted">' + this._escapeHtml(this._t("ent.empty_list")) + "</div>" : list.map(({ ent, idx }) => `
+          ${list.length === 0 ? (query && allEntities.length
+            ? '<div style="padding:24px;text-align:center;" class="muted">' + this._escapeHtml(this._t("ent.search_none", { q: query })) + '<div style="margin-top:10px;"><button class="btn btn-sec btn-sm" id="entSearchClear">' + this._escapeHtml(this._t("ent.search_clear")) + "</button></div></div>"
+            : '<div style="padding:24px;text-align:center;" class="muted">' + this._escapeHtml(this._t("ent.empty_list")) + "</div>") : list.map(({ ent, idx }) => `
             <button class="list-btn ${idx === activeIdx ? "active" : ""}" data-select-ent="${idx}">
-              <div style="font-weight:600;font-size:13px;">${this._escapeHtml(ent.friendlyName || ent.entityId)}</div>
+              <div style="font-weight:600;font-size:13px;">${this._escapeHtml(ent.friendlyName || ent.entityId)}${ent._copyOf ? '<span class="badge badge-copy">' + this._escapeHtml(this._t("common.copy_badge")) + "</span>" : ""}</div>
               <div class="mono muted">${this._escapeHtml(ent.entityId)}</div>
               <div class="muted" style="margin-top:3px;">${this._escapeHtml(modeName(ent.mode))} · ${this._escapeHtml((ent.standaloneForms || []).join(", "))}</div>
             </button>`).join("")}
@@ -1699,10 +2188,14 @@ class LexiAssistPanel extends HTMLElement {
                 <div style="font-size:16px;font-weight:700;">${this._escapeHtml(active.friendlyName || active.entityId)}</div>
                 <div class="mono muted">${this._escapeHtml(active.entityId)}</div>
               </div>
-              <button class="btn btn-danger" id="delSelectedEntBtn">${this._escapeHtml(this._t("common.remove"))}</button>
+              <div style="display:flex;gap:8px;">
+                <button class="btn btn-sec" id="dupSelectedEntBtn">${this._escapeHtml(this._t("common.duplicate"))}</button>
+                <button class="btn btn-danger" id="delSelectedEntBtn">${this._escapeHtml(this._t("common.remove"))}</button>
+              </div>
             </div>
+            ${active._copyOf ? '<div class="slot-box" style="margin:0 0 14px;border-color:#d97706;">' + this._escapeHtml(this._t("ent.copy_hint")) + "</div>" : ""}
             <div class="grid2" style="margin-bottom:14px;">
-              <div><label>Entity ID</label><input class="mono" value="${this._escapeHtml(active.entityId)}" data-ent-edit="${activeIdx}" data-field="entityId" /></div>
+              <div><label>Entity ID</label><input class="mono" list="haEntList" value="${this._escapeHtml(active.entityId)}" data-ent-edit="${activeIdx}" data-field="entityId" placeholder="${this._escapeHtml(this._t("attr.entity_ph"))}" /></div>
               <div>
                 <label>${this._escapeHtml(this._t("ent.mode"))}</label>
                 <select data-ent-edit="${activeIdx}" data-field="mode">
@@ -1744,7 +2237,7 @@ class LexiAssistPanel extends HTMLElement {
                 `).join("") || '<div class="muted">' + this._escapeHtml(this._t("ent.no_commands", { domain: active.domain })) + "</div>"}
               </div>
               <div style="margin-top:14px;">
-                ${this._renderEntityOptionEditors(ws, active)}
+                ${this._renderEntityAttributeSummary(ws, active)}
               </div>
             `}
           ` : '<div class="muted">' + this._escapeHtml(this._t("ent.pick_hint")) + "</div>"}
@@ -1771,7 +2264,7 @@ class LexiAssistPanel extends HTMLElement {
         <div class="card" style="padding:0;overflow:hidden;">
           ${groups.length === 0 ? '<div style="padding:24px;text-align:center;" class="muted">' + this._escapeHtml(this._t("grp.empty_list")) + "</div>" : groups.map((grp, idx) => `
             <button class="list-btn ${idx === activeIdx ? "active" : ""}" data-select-grp="${idx}">
-              <div style="font-weight:600;font-size:13px;" data-grp-title="${idx}">${this._escapeHtml((grp.phrases && grp.phrases[0]) || grp.name || this._t("grp.untitled"))}</div>
+              <div style="font-weight:600;font-size:13px;"><span data-grp-title="${idx}">${this._escapeHtml((grp.phrases && grp.phrases[0]) || grp.name || this._t("grp.untitled"))}</span>${grp._copyOf ? '<span class="badge badge-copy">' + this._escapeHtml(this._t("common.copy_badge")) + "</span>" : ""}</div>
               <div class="mono muted" style="margin-top:2px;">${this._escapeHtml(grp.service || "light.turn_off")} · <span data-grp-count="${idx}">${this._escapeHtml(this._t("grp.entity_count", { count: (grp.entityIds || []).length }))}</span></div>
             </button>`).join("")}
         </div>
@@ -1783,7 +2276,10 @@ class LexiAssistPanel extends HTMLElement {
                 <div style="font-size:16px;font-weight:700;">${this._escapeHtml(this._t("grp.editor"))}</div>
                 <div class="muted">${this._escapeHtml(this._t("grp.save_hint"))}</div>
               </div>
-              <button class="btn btn-danger" id="delSelectedGrpBtn">${this._escapeHtml(this._t("common.remove"))}</button>
+              <div style="display:flex;gap:8px;">
+                <button class="btn btn-sec" id="dupSelectedGrpBtn">${this._escapeHtml(this._t("common.duplicate"))}</button>
+                <button class="btn btn-danger" id="delSelectedGrpBtn">${this._escapeHtml(this._t("common.remove"))}</button>
+              </div>
             </div>
 
             <div style="margin-bottom:14px;">
@@ -1819,9 +2315,10 @@ class LexiAssistPanel extends HTMLElement {
   _renderCommandsTab(ws) {
     const configured = new Set();
     (ws.actions || []).forEach((a) => (a.domains || []).forEach((d) => configured.add(d)));
+    const builtInDomains = this._commandBuiltInDomains();
     const domains = [
-      ...Object.keys(DOMAIN_SERVICES),
-      ...[...configured].filter((d) => !DOMAIN_SERVICES[d]).sort(),
+      ...builtInDomains,
+      ...[...configured].filter((d) => !builtInDomains.includes(d)).sort(),
     ];
     const settings = ws.settings || {};
     return `
@@ -1973,7 +2470,7 @@ class LexiAssistPanel extends HTMLElement {
       <div style="margin-bottom:14px;">
         <label>${this._escapeHtml(this._t("cmd.domain"))}</label>
         <select id="cmdDomainSel">${domains.map((d) => '<option value="' + this._escapeHtml(d) + '"' + (d === this._cmdDomain ? " selected" : "") + ">" + this._escapeHtml(d) + "</option>").join("")}</select>
-        <div class="muted" style="margin-top:6px;">${this._escapeHtml(this._t("cmd.slots_hint"))}</div>
+        <div class="muted" style="margin-top:6px;">${this._escapeHtml(this._t("cmd.attr_hint"))}</div>
       </div>
       ${items.map((item, idx) => {
         if (item.builtIn) {
@@ -1993,20 +2490,10 @@ class LexiAssistPanel extends HTMLElement {
           <div class="grid2" style="margin-bottom:8px;">
             <div><label>${this._escapeHtml(this._t("cmd.custom_name"))}</label><input data-cmd-field="${k([idx, "name"])}" value="${this._escapeHtml(item.name)}" placeholder="${this._escapeHtml(this._t("cmd.custom_name_ph"))}" /></div>
             <div><label>${this._escapeHtml(this._t("cmd.custom_service"))}</label><input class="mono" data-cmd-field="${k([idx, "callService"])}" value="${this._escapeHtml(item.callService)}" placeholder="${this._escapeHtml(this._cmdDomain)}.set_xxx" /></div>
-            <div>
-              <label>${this._escapeHtml(this._t("cmd.custom_slot"))}</label>
-              <select data-cmd-field="${k([idx, "slot"])}">
-                <option value="none" ${item.slot === "none" ? "selected" : ""}>${this._escapeHtml(this._t("cmd.slot_none"))}</option>
-                <option value="number" ${item.slot === "number" ? "selected" : ""}>${this._escapeHtml(this._t("cmd.slot_number"))}</option>
-                <option value="option" ${item.slot === "option" ? "selected" : ""}>${this._escapeHtml(this._t("cmd.slot_option"))}</option>
-              </select>
-            </div>
-            <div><label>${this._escapeHtml(this._t("cmd.custom_data"))}</label><input class="mono" data-cmd-field="${k([idx, "dataTemplate"])}" value="${this._escapeHtml(item.dataTemplate)}" placeholder='${this._escapeHtml(item.slot === "option" ? '{"effect": "{option}"}' : item.slot === "number" ? '{"brightness_pct": "{number}"}' : "{}")}' /></div>
-            ${item.slot === "option" ? `<div><label>${this._escapeHtml(this._t("cmd.custom_attr"))}</label><input class="mono" data-cmd-field="${k([idx, "attr"])}" value="${this._escapeHtml(item.attr)}" placeholder="effect_list" /></div>` : ""}
+            <div style="grid-column:1/-1;"><label>${this._escapeHtml(this._t("cmd.custom_data"))}</label><input class="mono" data-cmd-field="${k([idx, "dataTemplate"])}" value="${this._escapeHtml(item.dataTemplate)}" placeholder='{"brightness_pct": 30}' /></div>
           </div>
-          <div style="margin-bottom:8px;"><label>${this._escapeHtml(this._t("cmd.verbs"))}</label><input data-cmd-field="${k([idx, "phrases"])}" value="${this._escapeHtml(item.phrases)}" placeholder="${this._escapeHtml(this._eg(item.slot === "option" ? "ex.verbs_set_option" : item.slot === "number" ? "ex.verbs_set_number" : "ex.verbs"))}" /></div>
+          <div style="margin-bottom:8px;"><label>${this._escapeHtml(this._t("cmd.verbs"))}</label><input data-cmd-field="${k([idx, "phrases"])}" value="${this._escapeHtml(item.phrases)}" placeholder="${this._escapeHtml(this._eg("ex.verbs"))}" /></div>
           <div><label>${this._escapeHtml(this._t("cmd.reply"))}</label><input data-cmd-field="${k([idx, "reply"])}" value="${this._escapeHtml(item.reply)}" placeholder="${this._escapeHtml(this._t("cmd.reply_ph"))}" /></div>
-          ${item.slot === "option" ? this._renderDraftOptions(item, idx, "", item.attr) : ""}
         </div>`;
       }).join("")}
       <div class="row" style="margin-top:12px;">

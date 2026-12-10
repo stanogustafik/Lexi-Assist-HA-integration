@@ -1,7 +1,7 @@
 """Sandbox bridge: runs the real LexiAssist engine (Pyodide) and mirrors websocket_api.py handlers."""
 import json
 
-from lexi_assist.lexicon_engine import LexiconEngine
+from lexi_assist.lexicon_engine import LexiconEngine, migrate_workspace
 from lexi_assist.language_presets import (
     apply_language_pack_to_workspace,
     build_initial_workspace,
@@ -17,6 +17,8 @@ def _defaults(ws):
     ws.setdefault("entities", [])
     ws.setdefault("actions", [])
     ws.setdefault("groupCommands", [])
+    ws.setdefault("attributeCommands", [])
+    migrate_workspace(ws)
     return ws
 
 
@@ -57,7 +59,7 @@ def handle(msg_json, ctx_json):
             "detected_language": ctx["detected_language"],
         }
     elif t == "lexi_assist/save_workspace":
-        e.rebuild(msg["workspace"])
+        e.rebuild(_defaults(msg["workspace"]))
         res = {"saved": True, "stats": _stats(e), "_persist": e.workspace}
     elif t == "lexi_assist/apply_language_pack":
         ws = apply_language_pack_to_workspace(

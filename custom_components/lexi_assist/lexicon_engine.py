@@ -132,6 +132,114 @@ def effective_options(entity: dict[str, Any], action: dict[str, Any]) -> list[di
     return list(merged.values())
 
 
+def is_set_action(action: dict[str, Any]) -> bool:
+    """True for a "set" command (value from a list or a spoken number), as stored up to 1.3.1."""
+    if action.get("intentType") == "query":
+        return False
+    return action.get("slotType") == "option" or bool(action.get("requiresNumber"))
+
+
+def _slot_field(action: dict[str, Any]) -> str:
+    field_name = str(action.get("slotField") or "").strip()
+    if field_name:
+        return field_name
+    try:
+        data = json.loads(action.get("serviceDataTemplate") or "{}")
+    except (json.JSONDecodeError, TypeError):
+        return ""
+    if isinstance(data, dict):
+        for key, val in data.items():
+            if "{number}" in str(val) or "{option}" in str(val):
+                return str(key)
+    return ""
+
+
+def migrate_workspace(workspace: dict[str, Any]) -> bool:
+    """Move 1.3.0/1.3.1 "set" commands into per-entity attribute commands (1.3.2).
+
+    Every enabled active entity of a set command's domain gets one attribute command with
+    phrases "<verb> <entity form>" (option commands also "<verb> {value} <entity form>"),
+    its effective values and its reply. The set command and the entity's per-command values
+    and replies are then removed. Returns True when the workspace changed.
+    """
+    attr_cmds = workspace.setdefault("attributeCommands", [])
+    actions = workspace.get("actions") or []
+    set_actions = [a for a in actions if is_set_action(a)]
+    if not set_actions:
+        return False
+
+    stamp = int(time.time() * 1000)
+    for a_idx, action in enumerate(set_actions):
+        svc = str(action.get("service") or "")
+        is_number = bool(action.get("requiresNumber")) and action.get("slotType") != "option"
+        verbs = [str(v).strip() for v in action.get("phrases") or [] if str(v).strip()]
+        for e_idx, entity in enumerate(workspace.get("entities") or []):
+            if entity.get("domain", "custom") not in (action.get("domains") or []):
+                continue
+            if entity.get("mode", "active") in ("passive", "direct"):
+                continue
+            targets = [
+                f.strip()
+                for f in list(entity.get("standaloneForms") or []) + list(entity.get("forms") or [])
+                if str(f).strip()
+            ]
+            values = [] if is_number else [
+                {
+                    "value": str(o.get("value")).strip(),
+                    "phrases": [str(p).strip() for p in (o.get("phrases") or []) if str(p).strip()],
+                }
+                for o in effective_options(entity, action)
+                if str(o.get("value") or "").strip()
+            ]
+            if not verbs or not targets or (not is_number and not values):
+                continue
+            phrases: list[str] = []
+            for verb in verbs:
+                for tgt in targets:
+                    phrases.append(f"{verb} {tgt}")
+                    if not is_number:
+                        phrases.append(f"{verb} {{value}} {tgt}")
+            reply = (
+                str((entity.get("actionResponses") or {}).get(svc) or "").strip()
+                or str(entity.get("customResponse") or "").strip()
+                or str(action.get("responseTemplate") or "").strip()
+            )
+            attr_cmds.append(
+                {
+                    "id": f"attr-{stamp}-{a_idx}-{e_idx}",
+                    "entityId": entity.get("entityId", ""),
+                    "attribute": svc,
+                    "name": action.get("name") or svc,
+                    "callService": resolve_call_service(action),
+                    "field": _slot_field(action),
+                    "slot": "number" if is_number else "option",
+                    "dataTemplate": action.get("serviceDataTemplate") or "{}",
+                    "numberSuffixes": list(action.get("numberSuffixes") or []),
+                    "attr": action.get("slotAttribute") or "",
+                    "catalog": action.get("slotCatalog") or "",
+                    "spokenLabel": entity.get("spokenLabel") or entity.get("friendlyName") or "",
+                    "phrases": list(dict.fromkeys(phrases)),
+                    "values": values,
+                    "responseTemplate": reply,
+                    "enabled": bool(action.get("enabled", True)) and bool(entity.get("enabled", True)),
+                    "createdAt": stamp,
+                    "migratedFrom": svc,
+                }
+            )
+
+    set_services = {str(a.get("service") or "") for a in set_actions}
+    workspace["actions"] = [a for a in actions if not is_set_action(a)]
+    for entity in workspace.get("entities") or []:
+        for key in ("slotOptions", "actionResponses"):
+            store = entity.get(key)
+            if isinstance(store, dict):
+                for svc in set_services:
+                    store.pop(svc, None)
+                if not store:
+                    entity.pop(key, None)
+    return True
+
+
 def _resolve_response_template(
     entity: dict[str, Any], action: dict[str, Any] | None
 ) -> str:
@@ -454,6 +562,61 @@ class LexiconEngine:
                             if not is_passive and "{entity} {action}" in word_orders:
                                 register(f"{noun} {clean_verb}", action, entity)
 
+        # Attribute commands (1.3.2): full phrase per entity + a value from a list or a number.
+        for cmd in workspace.get("attributeCommands", []) or []:
+            if not cmd.get("enabled", True):
+                continue
+            eid = str(cmd.get("entityId") or "").strip()
+            call = str(cmd.get("callService") or "").strip()
+            if not eid or "." not in call:
+                continue
+            is_number = cmd.get("slot") == "number"
+            field_name = str(cmd.get("field") or "").strip()
+            tpl = str(cmd.get("dataTemplate") or "").strip()
+            if not tpl or tpl == "{}":
+                tpl = (
+                    json.dumps({field_name: "{number}" if is_number else "{option}"})
+                    if field_name
+                    else "{}"
+                )
+            spoken = str(cmd.get("spokenLabel") or "").strip() or eid
+            pseudo_action = {
+                "id": str(cmd.get("id") or f"attr-{eid}"),
+                "name": str(cmd.get("name") or field_name or call),
+                "service": call,
+                "callService": call,
+                "serviceDataTemplate": tpl,
+                "requiresNumber": is_number,
+                "intentType": "service",
+                "responseTemplate": str(cmd.get("responseTemplate") or ""),
+            }
+            pseudo_entity = {
+                "entityId": eid,
+                "domain": eid.split(".", 1)[0],
+                "mode": "active",
+                "spokenLabel": spoken,
+                "friendlyName": spoken,
+            }
+            cmd_phrases = [
+                str(p).strip() for p in (cmd.get("phrases") or []) if str(p).strip()
+            ]
+            if is_number:
+                for phrase in cmd_phrases:
+                    register(phrase.replace("{value}", " "), pseudo_action, pseudo_entity)
+                continue
+            for opt in cmd.get("values") or []:
+                opt_val = str(opt.get("value") or "").strip()
+                if not opt_val or opt.get("disabled"):
+                    continue
+                for op in _option_phrases(opt):
+                    slot = (opt_val, op)
+                    for phrase in cmd_phrases:
+                        if "{value}" in phrase:
+                            register(phrase.replace("{value}", op), pseudo_action, pseudo_entity, slot)
+                        else:
+                            register(f"{phrase} {op}", pseudo_action, pseudo_entity, slot)
+                            register(f"{op} {phrase}", pseudo_action, pseudo_entity, slot)
+
         for grp in workspace.get("groupCommands", []):
             if not grp.get("enabled", True):
                 continue
@@ -673,6 +836,10 @@ class LexiconEngine:
             s
             for a in self.workspace.get("actions", [])
             for s in a.get("numberSuffixes", [])
+        ] + [
+            s
+            for c in self.workspace.get("attributeCommands", []) or []
+            for s in c.get("numberSuffixes", []) or []
         ]
         num_val, num_stripped = extract_numeric_slot(
             stripped or normalized, all_suffixes, fold
@@ -680,6 +847,12 @@ class LexiconEngine:
         if num_val is not None:
             cleaned_num = strip_fillers(num_stripped, fillers, fold)
             hit = self.number_map.get(num_stripped) or self.number_map.get(cleaned_num)
+            if not hit and stripped != normalized:
+                # The stored phrase may itself contain a filler word ("nastav jas na"):
+                # try again on the unstripped input.
+                raw_val, raw_stripped = extract_numeric_slot(normalized, all_suffixes, fold)
+                if raw_val is not None and (hit := self.number_map.get(raw_stripped)):
+                    num_val, cleaned_num = raw_val, raw_stripped
             if hit:
                 return self._result(
                     hit, "number_slot", 0.98, num_val, cleaned_num or num_stripped, t0

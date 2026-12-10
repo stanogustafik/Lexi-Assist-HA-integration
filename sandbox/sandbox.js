@@ -5,7 +5,7 @@ const PYODIDE = "https://cdn.jsdelivr.net/pyodide/v0.27.2/full/";
 const WS_KEY = "lexi-sandbox-workspace-v1";
 const ST_KEY = "lexi-sandbox-states-v1";
 const VOICE_LANG = "sk";
-const PANEL_VERSION = "1.3.1";
+const PANEL_VERSION = "1.3.2";
 
 const AREAS = {
   "light.obyvacka_strop": "Obývačka", "light.vianocna_retaz": "Obývačka", "climate.klima_obyvacka": "Obývačka",

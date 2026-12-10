@@ -34,7 +34,7 @@ from .const import (
     STORAGE_VERSION,
 )
 from .language_presets import async_detect_assistant_language, build_initial_workspace
-from .lexicon_engine import LexiconEngine
+from .lexicon_engine import LexiconEngine, migrate_workspace
 from .websocket_api import async_register_websocket_commands
 
 _LOGGER = logging.getLogger(__name__)
@@ -56,6 +56,7 @@ def _ensure_workspace_defaults(workspace: dict) -> dict:
     workspace.setdefault("entities", [])
     workspace.setdefault("actions", [])
     workspace.setdefault("groupCommands", [])
+    workspace.setdefault("attributeCommands", [])
     return workspace
 
 
@@ -87,6 +88,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await store.async_save(workspace)
     else:
         workspace = _ensure_workspace_defaults(workspace)
+
+    # 1.3.2: "set" commands moved to per-entity attribute commands; convert stored ones once.
+    if migrate_workspace(workspace):
+        _LOGGER.info("LexiAssist: converted set commands into attribute commands")
+        await store.async_save(workspace)
 
     engine = LexiconEngine(workspace)
     hass.data[DOMAIN] = {

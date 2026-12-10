@@ -16,7 +16,7 @@ from homeassistant.helpers import (
 
 from .const import AUTOMATIONS_FILENAME, DOMAIN
 from .language_presets import apply_language_pack_to_workspace, load_language_presets
-from .lexicon_engine import LexiconEngine
+from .lexicon_engine import LexiconEngine, migrate_workspace
 
 
 def async_register_websocket_commands(hass: HomeAssistant) -> None:
@@ -122,6 +122,9 @@ async def ws_save_workspace(
     engine: LexiconEngine = runtime["engine"]
     store = runtime["store"]
     new_workspace = msg["workspace"]
+    new_workspace.setdefault("attributeCommands", [])
+    # A panel from an older cached version may still send set commands: convert them.
+    migrate_workspace(new_workspace)
 
     engine.rebuild(new_workspace)
     await store.async_save(new_workspace)
