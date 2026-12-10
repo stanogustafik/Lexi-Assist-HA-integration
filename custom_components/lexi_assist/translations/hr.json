@@ -1,0 +1,28 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Postavljanje LexiAssist Voice Lexicon",
+        "description": "Otkriveni jezik asistenta: {detected_language}. Odaberi početni jezik naredbi (ili Custom za bilo koji drugi jezik — svaki glagol, alias entiteta i odgovor možeš urediti u bočnom panelu).",
+        "data": {
+          "language": "Početni jezik glasovnih naredbi",
+          "sidebar_title": "Naziv u bočnom panelu",
+          "fallback_agent_id": "Neobavezni rezervni AI agent za razgovor (entity_id)"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "LexiAssist je već postavljen."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opcije LexiAssist",
+        "data": {
+          "fallback_agent_id": "Neobavezni rezervni AI agent za razgovor (entity_id)"
+        }
+      }
+    }
+  }
+}

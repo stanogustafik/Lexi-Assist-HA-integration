@@ -1,0 +1,28 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "LexiAssist Voice Lexicon instellen",
+        "description": "Gedetecteerde assistenttaal: {detected_language}. Kies de starttaal voor commando's (of Custom voor elke andere taal — elk werkwoord, elke entiteitsalias en elk antwoord pas je aan in het zijpaneel).",
+        "data": {
+          "language": "Starttaal voor spraakcommando's",
+          "sidebar_title": "Titel in het zijpaneel",
+          "fallback_agent_id": "Optionele AI-fallbackagent (entity_id)"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "LexiAssist is al ingesteld."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "LexiAssist-opties",
+        "data": {
+          "fallback_agent_id": "Optionele AI-fallbackagent (entity_id)"
+        }
+      }
+    }
+  }
+}

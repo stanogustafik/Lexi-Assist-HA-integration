@@ -36,6 +36,14 @@ Home Assistant's built-in voice assistant works well in English, where nouns rar
   - **Group Commands (Command-First Multi-Entity Control):** Define a spoken command first, pick `light.turn_on`, `light.turn_off`, `switch.turn_on`, or `switch.turn_off`, and select multiple `light.*` or `switch.*` entities directly — no need to create Home Assistant Groups.
   - **Direct Full Phrase (Scripts, Scenes & Sequences):** Assign complete natural sentences directly to any script, scene, button, or entity without needing a separate domain verb (e.g. `script.vacuum_kitchen` → *"vacuum kitchen"*, *"uprac kuchyňu"*).
   - **Passive Sensor:** Triggers directly from the sensor's spoken phrase **without needing a verb** (e.g. saying *"bedroom temperature"* / *"teplota v spálni"* immediately reads the live state of `sensor.bedroom_temperature` and replies with the live value).
+- **"Set" Commands with Values (modes, colours, effects, sources...):** Commands such as `climate.set_hvac_mode`, `climate.set_preset_mode`, `climate.set_fan_mode`, `light.turn_on` with **colour** or **effect** (e.g. Govee light strings), `media_player.select_source`, `select.select_option`, `vacuum.set_fan_speed`, `humidifier.set_mode` and more take a spoken value:
+  - *nastav klímu na chladenie* → `climate.set_hvac_mode` with `hvac_mode: cool`
+  - *zapni efekt dúhu na reťazi* → `light.turn_on` with `effect: Rainbow`
+  - *zasvieť reťaz na červeno* → `light.turn_on` with `color_name: red`
+  - Values come from **the entity itself** (its live `effect_list`, `hvac_modes`, `source_list`, `options`... are offered when you open the entity), from the **built-in option database** (HVAC/fan/preset modes and colours with spoken aliases in 12 languages), or are **added manually**. Every value can have its own inflected aliases and can be disabled per entity.
+  - Use `{option}` in a reply to speak the value back (*"Nastavujem reťaz na dúhu."*). Numeric commands (brightness %, cover position, fan speed %, humidity, `number.set_value`) use `{number}`.
+- **Custom Commands for Any Domain:** Add your own command manually for any Home Assistant service and domain — with a JSON data template and an optional `{number}` or `{option}` slot.
+- **Translated Panel:** The sidebar panel is available in English, Slovak, Czech, Polish, Croatian, German, Dutch, French, Italian, Russian and Ukrainian (follows your Home Assistant profile language, switchable in the top bar). Placeholder examples follow your voice language.
 - **Non-Destructive Updates:** All user-configured commands, entities, group commands, and voice responses are stored permanently in Home Assistant's `.storage/lexi_assist_workspace` and are always preserved across HACS updates.
 - **Native Home Assistant Sidebar Panel:** Add, edit, remove, and test phrases anytime directly inside Home Assistant's sidebar — changes take effect immediately with **zero Home Assistant restarts**.
 

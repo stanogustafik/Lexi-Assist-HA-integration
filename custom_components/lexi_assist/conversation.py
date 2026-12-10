@@ -89,6 +89,7 @@ class LexiAssistConversationEntity(conversation.ConversationEntity):
                     speech = (
                         response_tpl.replace("{spoken_label}", spoken_label)
                         .replace("{number}", "" if num_val is None else str(num_val))
+                        .replace("{option}", str(entry_info.get("option_label") or ""))
                         .replace("{entity}", entity_id)
                     )
                 except Exception as err:  # noqa: BLE001
