@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LexiAssist sandbox</title>
+<meta name="claude:search" content="Testovacie prostredie pre integráciu LexiAssist do Home Assistant: skutočný bočný panel a Python engine bežia v prehliadači nad simulovanými zariadeniami. Používateľ pridáva príkazy a aliasy entít, skúša hlasové frázy v okne Assist a sleduje, ako sa menia stavy svetiel, klímy či žalúzií. Vyzerá ako Home Assistant so sandboxovým bočným stĺpcom.">
+<style>
+/* VOICE: practical dev sandbox, quiet so the real panel stays the subject.
+   IDEA: a Home Assistant install on a test bench — panel in the middle, wiring (devices, log) beside it.
+   PICTURE: the live LexiAssist panel itself; side rail shows simulated devices lighting up.
+   COLOUR and TYPE: Home Assistant's own blue #03a9f4 and neutral grounds, system font like HA.
+   LAYOUT: sandbox strip on top, panel left, rail right (stacks below 1100px). */
+:root{color-scheme:light dark;
+  --bg:light-dark(#fafafa,#111111);--card:light-dark(#ffffff,#1c1c1c);--ink:light-dark(#212121,#e1e1e1);
+  --muted:light-dark(#727272,#9b9b9b);--line:light-dark(#e0e0e0,#2f2f2f);--blue:#03a9f4;--on:light-dark(#fff4d6,#3a3010);--onink:light-dark(#8a5a00,#ffd27a);
+  --primary-background-color:var(--bg);--card-background-color:var(--card);--primary-text-color:var(--ink);
+  --secondary-text-color:var(--muted);--divider-color:var(--line);--primary-color:var(--blue);--app-header-background-color:var(--card)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Roboto,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:10px max(2vw,14px);background:#0b3d56;color:#e8f6fd}
+.bar h1{font-size:16px;margin:0;font-weight:600}.bar h1 span{opacity:.7;font-weight:400}
+#engine-status{font-size:13px;padding:3px 10px;border-radius:99px;background:#ffffff1f}
+#engine-status.ok{background:#2e7d3240;color:#c9f5cc}#engine-status.err{background:#c6282840;color:#ffd0d0}
+.bar .sp{flex:1}
+.bar select,.bar button{font:inherit;font-size:14px;min-height:36px;border-radius:8px;border:1px solid #ffffff40;background:#ffffff14;color:inherit;padding:4px 10px}
+.bar select option{color:#000}
+.bar button:hover{background:#ffffff26}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 380px;align-items:start}
+#panel-host{border-right:1px solid var(--line);min-height:calc(100vh - 56px)}
+aside{position:sticky;top:0;max-height:100vh;overflow:auto;padding:16px;display:grid;gap:16px}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+section h2{font-size:15px;margin:0 0 4px}section p.hint{margin:0 0 10px;color:var(--muted);font-size:13px}
+#chat{list-style:none;margin:0 0 10px;padding:0;display:grid;gap:8px;max-height:260px;overflow:auto}
+#chat li{display:grid;max-width:88%}#chat li span{padding:7px 11px;border-radius:14px;background:var(--bg);border:1px solid var(--line)}
+#chat li.me{justify-self:end}#chat li.me span{background:var(--blue);color:#fff;border-color:var(--blue)}
+#chat small{font-size:12px;color:var(--muted);padding:2px 6px}
+#assist{display:flex;gap:8px}
+#assist input{flex:1;font:inherit;font-size:16px;min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:inherit}
+#assist button,.tg,.dlg button{font:inherit;min-height:44px;padding:0 14px;border-radius:10px;border:0;background:var(--blue);color:#fff;cursor:pointer}
+#devices,#log{list-style:none;margin:0;padding:0}
+#devices li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:8px 6px;border-top:1px solid var(--line)}
+#devices li:first-child{border-top:0}
+#devices li.on{background:var(--on);border-radius:8px}#devices li.on .st{color:var(--onink);font-weight:600}
+#devices b{display:block;font-weight:500}#devices code,#log code{font-size:12px;color:var(--muted)}
+#devices small{display:block;font-size:12px;color:var(--muted)}
+.st{font-size:13px;white-space:nowrap}
+.tg{min-height:34px;padding:0 10px;font-size:13px;background:transparent;color:var(--blue);border:1px solid var(--line)}
+#log li{padding:6px 0;border-top:1px solid var(--line);font-size:13px}#log li:first-child{border-top:0}
+#log time{color:var(--muted);font-variant-numeric:tabular-nums}#log small{display:block;color:var(--muted);overflow-wrap:anywhere}
+#log small.note{color:var(--onink)}#log .empty{color:var(--muted)}
+.dlg{position:fixed;inset:0;background:#0008;display:grid;place-items:center;z-index:10;padding:16px}
+.dlg[hidden]{display:none}.dlg>div{background:var(--card);color:var(--ink);border-radius:14px;padding:20px;max-width:420px;display:grid;gap:14px}
+.dlg .row{display:flex;gap:8px;justify-content:flex-end}.dlg .ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+@media(max-width:1100px){main{grid-template-columns:minmax(0,1fr)}#panel-host{border-right:0;min-height:0}aside{position:static;max-height:none;border-top:1px solid var(--line)}}
+</style>
+<script src="https://cdn.jsdelivr.net/pyodide/v0.27.2/full/pyodide.js"></script>
+</head>
+<body>
+<div class="bar">
+  <h1>LexiAssist 1.3.0 <span>· testovacie okno (simulovaný Home Assistant)</span></h1>
+  <span id="engine-status">Engine: sťahujem Python (Pyodide)…</span>
+  <span class="sp"></span>
+  <label>Jazyk HA profilu <select id="ui-lang">
+    <option value="sk" selected>Slovenčina</option><option value="cs">Čeština</option><option value="en">English</option>
+    <option value="pl">Polski</option><option value="hr">Hrvatski</option><option value="de">Deutsch</option>
+    <option value="nl">Nederlands</option><option value="fr">Français</option><option value="it">Italiano</option>
+    <option value="ru">Русский</option><option value="uk">Українська</option></select></label>
+  <button id="reset" type="button">Resetovať sandbox</button>
+</div>
+<main>
+  <div id="panel-host"></div>
+  <aside>
+    <section>
+      <h2>Assist (simulácia hlasového príkazu)</h2>
+      <p class="hint">Napíš vetu tak, ako by ju povedal Whisper. Spracuje ju skutočný engine a príkaz sa vykoná na simulovaných zariadeniach.</p>
+      <ul id="chat"></ul>
+      <form id="assist"><input id="assist-text" autocomplete="off" placeholder="napr. zažni spálňovú lampu" aria-label="Hlasový príkaz"><button type="submit">Poslať</button></form>
+    </section>
+    <section>
+      <h2>Simulované zariadenia</h2>
+      <p class="hint">Tieto entity vidí panel ako tvoje HA. Stavy sa menia po príkazoch.</p>
+      <ul id="devices"></ul>
+    </section>
+    <section>
+      <h2>Volania služieb</h2>
+      <ul id="log"></ul>
+    </section>
+  </aside>
+</main>
+<div class="dlg" id="confirm" hidden><div role="dialog" aria-modal="true" aria-labelledby="cf-t">
+  <strong id="cf-t">Resetovať sandbox?</strong>
+  <span>Zmaže sa tvoj testovací slovník aj stavy zariadení v tomto prehliadači a načíta sa znovu predvolený slovenský balík.</span>
+  <div class="row"><button class="ghost" id="confirm-no" type="button">Zrušiť</button><button id="confirm-yes" type="button">Resetovať</button></div>
+</div></div>
+<script type="module" src="lexi-assist-panel.js"></script>
+<script type="module" src="sandbox.js"></script>
+</body>
+</html>
