@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.3.2
+
+### New
+- **Attribute settings section.** "Set" commands (colour, brightness, effect, HVAC/preset/fan mode, temperature, media source, vacuum fan speed, cover position, `select`, `number`, ...) moved out of the domain commands into their own section. Each setting is one entity + one attribute + whole phrases + values, e.g. *farba stromčeka zelená*, *nastav jas zrkadla na 50 %*, *kúrenie v kuchyni vyhrievanie*. Only attributes the entity supports are offered; values come from the entity, the option database or are added by hand. The value can be said after or before the phrase, or in the middle with `{value}`; numbers anywhere in the sentence. A custom service covers anything else.
+- **Duplicate** button for entities, group commands and attribute settings. The copy keeps every setting and is marked as a copy until saved.
+- **Find** field next to Sort in Entities & responses: searches entity ID, name, spoken name and aliases, ignores case and diacritics, works with the mode filter and sorting.
+- **Duplicate check on save:** the same entity twice blocks saving (pick another entity in the copy); phrases that would clash with another entity, group command or attribute setting show a warning with "Save anyway".
+- Entity ID in the entity editor now offers your Home Assistant entities while typing and updates the name and domain.
+- The entity editor lists the entity's attribute settings with a shortcut to add one.
+
+### Changes
+- Existing set commands and the values and replies stored per entity are **converted automatically** into attribute settings on the first start of 1.3.2 (also for workspaces from 1.2.x). Nothing is lost; on/off-style commands stay in Commands & grammar.
+- Custom commands in Commands & grammar no longer take a `{number}` / `{option}` slot — use a custom attribute setting instead.
+
+### Fixes
+- Number commands whose phrase contains a filler word (e.g. *nastav jas zrkadla **na** 50 %*) now match exactly instead of only by fuzzy matching.
+
 ## 1.3.1
 
 ### Fixes
