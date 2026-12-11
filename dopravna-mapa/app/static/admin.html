@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Administrácia – Dopravná mapa</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg:#f4f5f7; --card:#fff; --text:#1d2433; --muted:#667085; --border:#d9dde3; --accent:#1f6feb; --soft:#eef1f5;
+    --volno:#2e9e44; --zvysena:#b8a000; --husta:#e07b00; --kolona:#d3302f; --neznamy:#8a94a6; --porucha:#111; --nenastavena:#b0b7c3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#111418; --card:#1a1f26; --text:#e6e9ee; --muted:#98a2b3; --border:#2c333d; --soft:#222932; --porucha:#000; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { position:sticky; top:0; z-index:5; background:var(--card); border-bottom:1px solid var(--border);
+           display:flex; flex-wrap:wrap; gap:.75rem 1.5rem; align-items:center; padding:.75rem 1.25rem; }
+  header h1 { font-size:1.05rem; margin:0; margin-right:auto; }
+  .pill { display:inline-flex; align-items:center; gap:.4rem; padding:.2rem .6rem; border-radius:999px; background:var(--soft); font-size:.8rem; white-space:nowrap; }
+  .pill.bad { background:#fde8e8; color:#a4161a; }
+  @media (prefers-color-scheme: dark) { .pill.bad { background:#3a1717; color:#ffb4b4; } }
+  main { padding:1.25rem; max-width:1500px; margin:0 auto; }
+  .stats { display:flex; flex-wrap:wrap; gap:.75rem; margin-bottom:1.25rem; }
+  .stat { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:.6rem 1rem; min-width:170px; }
+  .stat .k { color:var(--muted); font-size:.78rem; }
+  .stat .v { font-size:1.15rem; font-weight:650; font-variant-numeric:tabular-nums; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(560px, 1fr)); gap:1.25rem; }
+  @media (max-width:640px) { .grid { grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; overflow:hidden; display:flex; flex-direction:column; }
+  .card-head { display:flex; align-items:center; gap:.6rem; padding:.7rem 1rem; border-bottom:1px solid var(--border); }
+  .card-head h2 { font-size:1rem; margin:0; margin-right:auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .dot { width:.8rem; height:.8rem; border-radius:50%; flex:none; border:1px solid rgba(127,127,127,.4); }
+  .badge { font-size:.78rem; font-weight:650; padding:.15rem .55rem; border-radius:6px; color:#fff; white-space:nowrap; }
+  .media { position:relative; background:#000; aspect-ratio:16/9; }
+  .media img, .media video { width:100%; height:100%; object-fit:contain; display:block; }
+  .media .empty { position:absolute; inset:0; display:grid; place-items:center; color:#aab; text-align:center; padding:1rem; font-size:.9rem; }
+  .tabs { display:flex; gap:.25rem; padding:.4rem .6rem 0; background:var(--soft); }
+  .tabs button { border:0; background:transparent; color:var(--muted); padding:.35rem .7rem; border-radius:6px 6px 0 0; cursor:pointer; font:inherit; }
+  .tabs button.on { background:var(--card); color:var(--text); font-weight:600; }
+  .tabs .ts { margin-left:auto; align-self:center; font-size:.75rem; color:var(--muted); }
+  .result { padding:.8rem 1rem; border-bottom:1px solid var(--border); }
+  .result .summary { font-weight:600; margin-bottom:.35rem; }
+  .result .meta { color:var(--muted); font-size:.8rem; }
+  .result .error { color:#d3302f; }
+  .dirs { width:100%; border-collapse:collapse; margin:.4rem 0; font-size:.85rem; }
+  .dirs td { padding:.25rem .4rem; border-top:1px solid var(--border); vertical-align:top; }
+  .dirs td:first-child { font-weight:600; white-space:nowrap; }
+  .tags { display:flex; flex-wrap:wrap; gap:.35rem; margin:.35rem 0; }
+  details { border-bottom:1px solid var(--border); }
+  details > summary { cursor:pointer; padding:.6rem 1rem; font-weight:600; user-select:none; }
+  .form { display:grid; grid-template-columns:1fr 1fr; gap:.6rem .8rem; padding:0 1rem 1rem; }
+  .form .full { grid-column:1 / -1; }
+  .form label { display:block; font-size:.78rem; color:var(--muted); margin-bottom:.15rem; }
+  .form input, .form select, .form textarea { width:100%; padding:.45rem .55rem; border:1px solid var(--border); border-radius:7px;
+       background:var(--bg); color:inherit; font:inherit; }
+  .form textarea { min-height:150px; resize:vertical; font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:.83rem; }
+  .form .hint { font-size:.75rem; color:var(--muted); margin-top:.2rem; }
+  .actions { display:flex; flex-wrap:wrap; gap:.5rem; padding:.75rem 1rem; align-items:center; }
+  button.btn { border:1px solid var(--border); background:var(--card); color:inherit; border-radius:7px; padding:.42rem .8rem; cursor:pointer; font:inherit; }
+  button.btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  button.btn.danger { color:#d3302f; margin-left:auto; }
+  button.btn:disabled { opacity:.55; cursor:progress; }
+  .msg { font-size:.8rem; color:var(--muted); }
+  .switch { display:inline-flex; align-items:center; gap:.45rem; cursor:pointer; user-select:none; font-size:.85rem; }
+  .switch input { width:2.2rem; height:1.2rem; appearance:none; background:var(--border); border-radius:999px; position:relative; cursor:pointer; transition:background .15s; margin:0; }
+  .switch input::after { content:""; position:absolute; top:2px; left:2px; width:calc(1.2rem - 4px); height:calc(1.2rem - 4px); border-radius:50%; background:#fff; transition:left .15s; }
+  .switch input:checked { background:var(--volno); }
+  .switch input:checked::after { left:calc(100% - 1.2rem + 2px); }
+  .history { padding:0 1rem 1rem; font-size:.8rem; }
+  .history table { width:100%; border-collapse:collapse; }
+  .history td { padding:.25rem .35rem; border-top:1px solid var(--border); vertical-align:top; }
+  .history td:first-child { white-space:nowrap; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .legend { display:flex; flex-wrap:wrap; gap:.75rem; color:var(--muted); font-size:.8rem; margin-bottom:1rem; }
+  .legend span { display:inline-flex; align-items:center; gap:.35rem; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Dopravná mapa · administrácia</h1>
+  <span class="pill" id="model"></span>
+  <span class="pill" id="apikey"></span>
+  <label class="switch" title="Automaticky vyhodnocovať zapnuté kamery podľa ich intervalu">
+    <input type="checkbox" id="auto"> Automatické vyhodnocovanie
+  </label>
+  <button class="btn" id="add">+ Pridať kameru</button>
+  <button class="btn" id="logout">Odhlásiť</button>
+</header>
+<main>
+  <div class="stats" id="stats"></div>
+  <div class="legend" id="legend"></div>
+  <div class="grid" id="grid"></div>
+</main>
+
+<script>
+const LEVELS = {
+  volno:       {label:'Voľno',            color:'var(--volno)'},
+  zvysena:     {label:'Zvýšená',          color:'var(--zvysena)'},
+  husta:       {label:'Hustá',            color:'var(--husta)'},
+  kolona:      {label:'Kolóna',           color:'var(--kolona)'},
+  neznamy:     {label:'Neznámy',          color:'var(--neznamy)'},
+  porucha:     {label:'Porucha kamery',   color:'var(--porucha)'},
+  nenastavena: {label:'Nenastavená',      color:'var(--nenastavena)'},
+};
+const WORDS = {
+  den:'deň', sumrak:'súmrak', noc:'noc', jasno:'jasno', oblacno:'oblačno', dazd:'dážď', sneh:'sneh', hmla:'hmla',
+  sucha:'suchá vozovka', mokra:'mokrá vozovka', sneh_lad:'sneh/ľad na vozovke', neznamy:'?',
+  vysoka:'istota: vysoká', stredna:'istota: stredná', nizka:'istota: nízka',
+};
+const LIVE_REFRESH_MS = 15000;
+const POLL_MS = 15000;
+
+let state = null;
+const liveTimers = {};
+const hlsPlayers = {};
+
+const $ = (sel, el = document) => el.querySelector(sel);
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function fmtTime(ts) { return ts ? new Date(ts * 1000).toLocaleString('sk-SK', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit'}) : '–'; }
+function ago(ts) {
+  if (!ts) return 'nikdy';
+  const s = Math.round(Date.now() / 1000 - ts);
+  if (s < 60) return `pred ${s} s`;
+  if (s < 3600) return `pred ${Math.round(s / 60)} min`;
+  return `pred ${Math.round(s / 3600)} h`;
+}
+function usd(v) { return '$' + Number(v || 0).toFixed(v < 1 ? 4 : 2); }
+function badge(level) {
+  const l = LEVELS[level] || LEVELS.neznamy;
+  return `<span class="badge" style="background:${l.color}">${esc(l.label)}</span>`;
+}
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, {headers: {'Content-Type': 'application/json'}, ...opts});
+  if (r.status === 401) { location.reload(); throw new Error('Neprihlásený'); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.detail ? (typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail)) : `HTTP ${r.status}`);
+  return data;
+}
+
+// ---------- hlavička a štatistiky ----------
+function renderHeader() {
+  $('#model').textContent = 'Model: ' + state.model;
+  const k = $('#apikey');
+  k.textContent = state.api_key_configured ? 'API kľúč: nastavený' : 'API kľúč: CHÝBA (.env)';
+  k.classList.toggle('bad', !state.api_key_configured);
+  $('#auto').checked = state.auto_enabled;
+  const c = state.costs;
+  $('#stats').innerHTML = `
+    <div class="stat"><div class="k">Vyhodnotenia · 24 h</div><div class="v">${c.last_24h.count}</div></div>
+    <div class="stat"><div class="k">Náklady · 24 h</div><div class="v">${usd(c.last_24h.cost_usd)}</div></div>
+    <div class="stat"><div class="k">Náklady · 30 dní</div><div class="v">${usd(c.last_30d.cost_usd)}</div></div>
+    <div class="stat"><div class="k">Priemer / vyhodnotenie</div><div class="v">${c.last_30d.count ? usd(c.last_30d.cost_usd / c.last_30d.count) : '–'}</div></div>
+    ${state.ffmpeg ? '' : '<div class="stat"><div class="k">Upozornenie</div><div class="v" style="font-size:.9rem;color:#d3302f">ffmpeg chýba – streamy nepôjdu</div></div>'}`;
+  $('#legend').innerHTML = Object.entries(LEVELS).map(([, l]) =>
+    `<span><i class="dot" style="background:${l.color}"></i>${esc(l.label)}</span>`).join('');
+}
+
+// ---------- karta kamery ----------
+function cardHtml(cam) {
+  const configured = !!cam.stream_url;
+  return `
+  <article class="card" id="cam-${cam.id}" data-id="${cam.id}">
+    <div class="card-head">
+      <i class="dot" data-f="dot"></i>
+      <h2 data-f="title">${esc(cam.name)}</h2>
+      <span data-f="badge"></span>
+      <label class="switch" title="Zahrnúť do automatického vyhodnocovania"><input type="checkbox" data-f="enabled" ${cam.enabled ? 'checked' : ''}> aktívna</label>
+    </div>
+    <div class="tabs">
+      <button data-tab="live" class="on">Živý obraz</button>
+      <button data-tab="frame">Záber pre AI</button>
+      <span class="ts" data-f="frame-ts"></span>
+    </div>
+    <div class="media" data-f="media"></div>
+    <div class="result" data-f="result"></div>
+    <details ${configured ? '' : 'open'}>
+      <summary>Nastavenie kamery a prompt</summary>
+      <div class="form">
+        <div class="full"><label>Názov</label><input data-k="name" value="${esc(cam.name)}"></div>
+        <div><label>Typ zdroja</label>
+          <select data-k="source_type">
+            <option value="image" ${cam.source_type === 'image' ? 'selected' : ''}>Obrázok (.jpg/.png snapshot)</option>
+            <option value="stream" ${cam.source_type === 'stream' ? 'selected' : ''}>Video stream (.m3u8 / MJPEG / RTSP)</option>
+          </select></div>
+        <div><label>Interval vyhodnotenia (s)</label><input type="number" min="60" max="3600" step="30" data-k="interval_sec" value="${cam.interval_sec}"></div>
+        <div class="full"><label>Priama adresa obrázka / streamu</label><input data-k="stream_url" placeholder="https://…/snapshot.jpg alebo https://…/index.m3u8" value="${esc(cam.stream_url)}">
+          <div class="hint">Na pôvodnej stránke kamery: F12 → karta Network → nájdi požiadavku na .jpg alebo .m3u8 → skopíruj jej URL.</div></div>
+        <div class="full"><label>Odkaz na pôvodnú stránku kamery (zobrazí sa verejnosti)</label><input data-k="page_url" value="${esc(cam.page_url)}"></div>
+        <div><label>Zemepisná šírka (lat)</label><input type="number" step="0.000001" data-k="lat" value="${cam.lat ?? ''}"></div>
+        <div><label>Zemepisná dĺžka (lon)</label><input type="number" step="0.000001" data-k="lon" value="${cam.lon ?? ''}"></div>
+        <div class="full"><label>Prompt – popis kamery a smerov pre AI</label>
+          <textarea data-k="prompt" spellcheck="false">${esc(cam.prompt)}</textarea>
+          <div class="hint">Napíš, čo kamera sníma a ktorá časť obrazu je ktorý smer (napr. „ľavé 2 pruhy = smer Petržalka“). AI smery pomenuje presne podľa tohto textu.</div></div>
+      </div>
+    </details>
+    <details data-f="hist-wrap">
+      <summary>História vyhodnotení</summary>
+      <div class="history" data-f="history">Načítavam…</div>
+    </details>
+    <div class="actions">
+      <button class="btn primary" data-a="save">Uložiť</button>
+      <button class="btn" data-a="snapshot">Otestovať záber</button>
+      <button class="btn" data-a="evaluate">Vyhodnotiť teraz (AI)</button>
+      <span class="msg" data-f="msg"></span>
+      <button class="btn danger" data-a="delete">Zmazať</button>
+    </div>
+  </article>`;
+}
+
+function resultHtml(cam) {
+  const ev = cam.latest;
+  const parts = [];
+  if (cam.last_fetch_error) parts.push(`<div class="error">Záber zlyhal: ${esc(cam.last_fetch_error)}</div>`);
+  if (!ev) {
+    parts.push(`<div class="meta">${cam.stream_url ? 'Zatiaľ nevyhodnotené.' : 'Doplň adresu obrázka/streamu v nastaveniach nižšie.'}</div>`);
+    return parts.join('');
+  }
+  if (ev.error) {
+    parts.push(`<div class="error">Posledné vyhodnotenie zlyhalo: ${esc(ev.error)}</div>`);
+  } else if (ev.result) {
+    const r = ev.result;
+    parts.push(`<div class="summary">${esc(r.summary)}</div>`);
+    if (r.directions?.length) {
+      parts.push('<table class="dirs">' + r.directions.map(d =>
+        `<tr><td>${esc(d.name)}</td><td>${badge(d.level)}</td><td>${esc(d.note)}</td></tr>`).join('') + '</table>');
+    }
+    const tags = [WORDS[r.daylight], WORDS[r.weather], WORDS[r.road_surface], WORDS[r.confidence]]
+      .filter(t => t && t !== '?').map(t => `<span class="pill">${esc(t)}</span>`);
+    if (!r.image_usable) tags.unshift('<span class="pill bad">obraz nepoužiteľný</span>');
+    if (r.incident) tags.unshift(`<span class="pill bad">⚠ Incident: ${esc(r.incident_note || 'áno')}</span>`);
+    parts.push(`<div class="tags">${tags.join('')}</div>`);
+  }
+  parts.push(`<div class="meta">Vyhodnotené ${esc(ago(ev.created_at))} (${esc(fmtTime(ev.created_at))}) · ${ev.input_tokens}+${ev.output_tokens} tokenov · ${usd(ev.cost_usd)}</div>`);
+  return parts.join('');
+}
+
+function updateCard(cam) {
+  const el = document.getElementById('cam-' + cam.id);
+  if (!el) return;
+  const l = LEVELS[cam.status] || LEVELS.neznamy;
+  $('[data-f=dot]', el).style.background = l.color;
+  $('[data-f=badge]', el).innerHTML = badge(cam.status);
+  $('[data-f=result]', el).innerHTML = resultHtml(cam);
+  $('[data-f=frame-ts]', el).textContent = cam.last_fetch_at ? 'posledný záber ' + ago(cam.last_fetch_at) : '';
+  if (el.dataset.tab === 'frame') showFrame(el, cam);
+}
+
+// ---------- náhľad ----------
+function stopLive(id) {
+  clearInterval(liveTimers[id]); delete liveTimers[id];
+  if (hlsPlayers[id]) { hlsPlayers[id].destroy(); delete hlsPlayers[id]; }
+}
+
+function showFrame(el, cam) {
+  const media = $('[data-f=media]', el);
+  if (!cam.has_frame) { media.innerHTML = '<div class="empty">Zatiaľ žiadny záber. Klikni „Otestovať záber“.</div>'; return; }
+  media.innerHTML = `<img alt="Posledný záber pre AI" src="/admin/api/cameras/${cam.id}/frame?t=${Math.round(cam.last_fetch_at || 0)}">`;
+}
+
+let hlsLoading = null;
+function loadHls() {
+  if (window.Hls) return Promise.resolve();
+  hlsLoading ??= new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js';
+    s.onload = res; s.onerror = rej; document.head.appendChild(s);
+  });
+  return hlsLoading;
+}
+
+async function showLive(el, cam) {
+  const id = cam.id; stopLive(id);
+  const media = $('[data-f=media]', el);
+  const url = cam.stream_url;
+  if (!url) { media.innerHTML = '<div class="empty">Kamera nemá nastavenú adresu.</div>'; return; }
+  if (cam.source_type === 'image') {
+    const sep = url.includes('?') ? '&' : '?';
+    const img = new Image();
+    img.alt = 'Živý obraz';
+    img.referrerPolicy = 'no-referrer';
+    img.onerror = () => { media.innerHTML = '<div class="empty">Obrázok sa v prehliadači nedá načítať (blokuje ho zdroj). Použi kartu „Záber pre AI“.</div>'; stopLive(id); };
+    img.src = url;
+    media.replaceChildren(img);
+    liveTimers[id] = setInterval(() => { img.src = url + sep + '_t=' + Date.now(); }, LIVE_REFRESH_MS);
+    return;
+  }
+  // stream
+  const video = document.createElement('video');
+  video.muted = true; video.autoplay = true; video.playsInline = true; video.controls = true;
+  media.replaceChildren(video);
+  const isHls = /\.m3u8(\?|$)/i.test(url);
+  if (isHls && video.canPlayType('application/vnd.apple.mpegurl')) { video.src = url; return; }
+  if (isHls) {
+    try {
+      await loadHls();
+      if (window.Hls?.isSupported()) {
+        const hls = new Hls(); hlsPlayers[id] = hls;
+        hls.on(Hls.Events.ERROR, (_, d) => {
+          if (d.fatal) { media.innerHTML = '<div class="empty">Stream sa v prehliadači nedá prehrať (pravdepodobne CORS). Server ho však načítať vie – pozri „Záber pre AI“.</div>'; stopLive(id); }
+        });
+        hls.loadSource(url); hls.attachMedia(video); return;
+      }
+    } catch { /* spadne na hlášku nižšie */ }
+  }
+  media.innerHTML = '<div class="empty">Tento typ streamu sa v prehliadači nedá zobraziť. Pozri kartu „Záber pre AI“.</div>';
+}
+
+function switchTab(el, tab) {
+  el.dataset.tab = tab;
+  el.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  const cam = state.cameras.find(c => c.id === Number(el.dataset.id));
+  if (!cam) return;
+  if (tab === 'live') showLive(el, cam); else { stopLive(cam.id); showFrame(el, cam); }
+}
+
+// ---------- akcie ----------
+function formData(el) {
+  const out = {};
+  el.querySelectorAll('[data-k]').forEach(i => {
+    const k = i.dataset.k; let v = i.value;
+    if (['lat', 'lon'].includes(k)) v = v === '' ? null : Number(v);
+    if (k === 'interval_sec') v = Math.max(60, Number(v) || 180);
+    if (v !== null) out[k] = v;
+  });
+  return out;
+}
+
+async function loadHistory(el) {
+  const box = $('[data-f=history]', el);
+  const rows = await api(`/admin/api/cameras/${el.dataset.id}/history?limit=30`);
+  if (!rows.length) { box.textContent = 'Zatiaľ žiadne vyhodnotenia.'; return; }
+  box.innerHTML = '<table>' + rows.map(r => `<tr><td>${esc(fmtTime(r.created_at))}</td>
+    <td>${r.error ? '<span class="badge" style="background:var(--kolona)">Chyba</span>' : badge(r.level)}</td>
+    <td>${esc(r.error || r.result?.summary || '')}</td><td>${usd(r.cost_usd)}</td></tr>`).join('') + '</table>';
+}
+
+async function onAction(el, action, btn) {
+  const id = el.dataset.id;
+  const msg = $('[data-f=msg]', el);
+  btn.disabled = true; msg.textContent = '…';
+  try {
+    if (action === 'save') {
+      await api(`/admin/api/cameras/${id}`, {method: 'PUT', body: JSON.stringify(formData(el))});
+      msg.textContent = 'Uložené ✓';
+      $('[data-f=title]', el).textContent = $('[data-k=name]', el).value;
+    } else if (action === 'snapshot') {
+      await api(`/admin/api/cameras/${id}`, {method: 'PUT', body: JSON.stringify(formData(el))});
+      const r = await api(`/admin/api/cameras/${id}/snapshot`, {method: 'POST'});
+      msg.textContent = r.message;
+      await refresh();
+      if (r.ok) switchTab(el, 'frame');
+    } else if (action === 'evaluate') {
+      await api(`/admin/api/cameras/${id}`, {method: 'PUT', body: JSON.stringify(formData(el))});
+      msg.textContent = 'AI vyhodnocuje…';
+      const r = await api(`/admin/api/cameras/${id}/evaluate`, {method: 'POST'});
+      msg.textContent = r.ok ? `Hotovo ✓ (${usd(r.cost_usd)})` : r.message;
+      await refresh();
+      if ($('[data-f=hist-wrap]', el).open) loadHistory(el);
+    } else if (action === 'delete') {
+      if (!confirm('Naozaj zmazať túto kameru aj s históriou?')) { msg.textContent = ''; return; }
+      await api(`/admin/api/cameras/${id}`, {method: 'DELETE'});
+      stopLive(Number(id)); await refresh(true); return;
+    }
+  } catch (e) {
+    msg.textContent = 'Chyba: ' + e.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function bindCard(el) {
+  el.dataset.tab = 'live';
+  el.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => switchTab(el, b.dataset.tab)));
+  el.querySelectorAll('[data-a]').forEach(b => b.addEventListener('click', () => onAction(el, b.dataset.a, b)));
+  $('[data-f=enabled]', el).addEventListener('change', async (e) => {
+    try { await api(`/admin/api/cameras/${el.dataset.id}`, {method: 'PUT', body: JSON.stringify({enabled: e.target.checked})}); }
+    catch (err) { e.target.checked = !e.target.checked; alert(err.message); }
+  });
+  $('[data-f=hist-wrap]', el).addEventListener('toggle', (e) => { if (e.target.open) loadHistory(el).catch(() => {}); });
+}
+
+// ---------- načítanie ----------
+async function refresh(full = false) {
+  state = await api('/admin/api/state');
+  renderHeader();
+  const grid = $('#grid');
+  const existing = [...grid.children].map(c => Number(c.dataset.id));
+  const ids = state.cameras.map(c => c.id);
+  if (full || existing.join() !== ids.join()) {
+    Object.keys(liveTimers).forEach(stopLive);
+    Object.keys(hlsPlayers).forEach(stopLive);
+    grid.innerHTML = state.cameras.map(cardHtml).join('');
+    grid.querySelectorAll('.card').forEach(el => {
+      bindCard(el);
+      const cam = state.cameras.find(c => c.id === Number(el.dataset.id));
+      showLive(el, cam);
+    });
+  }
+  state.cameras.forEach(updateCard);
+}
+
+$('#auto').addEventListener('change', async (e) => {
+  if (e.target.checked && !state.api_key_configured) {
+    alert('Najprv nastav ANTHROPIC_API_KEY v súbore .env a reštartuj server.');
+    e.target.checked = false; return;
+  }
+  try { await api('/admin/api/settings', {method: 'POST', body: JSON.stringify({auto_enabled: e.target.checked})}); }
+  catch (err) { e.target.checked = !e.target.checked; alert(err.message); }
+});
+$('#add').addEventListener('click', async () => {
+  const r = await api('/admin/api/cameras', {method: 'POST', body: JSON.stringify({name: 'Nová kamera', enabled: false})});
+  await refresh(true);
+  document.getElementById('cam-' + r.id)?.scrollIntoView({behavior: 'smooth'});
+});
+$('#logout').addEventListener('click', async () => { await fetch('/admin/logout', {method: 'POST'}); location.reload(); });
+
+refresh(true).catch(e => { $('#grid').textContent = 'Chyba načítania: ' + e.message; });
+setInterval(() => refresh().catch(() => {}), POLL_MS);
+</script>
+</body>
+</html>
