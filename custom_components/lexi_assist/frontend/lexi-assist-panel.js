@@ -1050,8 +1050,6 @@ class LexiAssistPanel extends HTMLElement {
             <option value="auto" ${this._uiLangPref === "auto" ? "selected" : ""}>🌐 ${this._escapeHtml(this._t("top.ui_auto"))}</option>
             ${UI_LANGUAGES.map((l) => '<option value="' + l.code + '"' + (this._uiLangPref === l.code ? " selected" : "") + ">" + this._escapeHtml(l.label) + "</option>").join("")}
           </select>
-          <button class="btn btn-sec" id="openCmdModal">+ ${this._escapeHtml(this._t("top.add_command"))}</button>
-          <button class="btn btn-sec" id="openEntModal">+ ${this._escapeHtml(this._t("top.add_entity"))}</button>
           <button class="btn" id="saveBtn">${this._escapeHtml(this._saving ? this._t("top.saving") : this._t("top.save"))}</button>
         </div>
       </div>
@@ -1117,12 +1115,12 @@ class LexiAssistPanel extends HTMLElement {
       };
     }
     $("saveBtn").onclick = () => this._saveWorkspace();
-    $("openCmdModal").onclick = () => {
+    if ($("openCmdModal")) $("openCmdModal").onclick = () => {
       this._modal = "command";
       this._initCmdDraft(ws);
       this._render();
     };
-    $("openEntModal").onclick = () => {
+    if ($("openEntModal")) $("openEntModal").onclick = () => {
       this._modal = "entity";
       this._entSearch = "";
       this._entSelected = "";
@@ -1752,13 +1750,14 @@ class LexiAssistPanel extends HTMLElement {
     const def = this._attrDef(cmd.attribute);
     const what = def ? this._t(def.label) : cmd.name || cmd.callService || this._t("attr.custom");
     const meta = this._getLiveEntities().find((x) => x.entity_id === cmd.entityId);
-    return what + " · " + (cmd.spokenLabel || (meta && meta.friendly_name) || cmd.entityId || "?");
+    return what + " · " + ((meta && meta.friendly_name) || cmd.entityId || "?");
   }
 
   _applyAttrDef(cmd, def) {
     // A reply still equal to a built-in default follows the new attribute ({number} vs {option}).
     const reply = String(cmd.responseTemplate || "").trim();
-    if (reply && [this._ex("reply.set_number"), this._ex("reply.set_option")].includes(reply)) {
+    const defaults = ["reply.set_number", "reply.set_option", "reply.attr_number", "reply.attr_option"].map((k) => this._ex(k));
+    if (reply && defaults.includes(reply)) {
       cmd.responseTemplate = "";
     }
     cmd.attribute = def.service;
@@ -1770,7 +1769,9 @@ class LexiAssistPanel extends HTMLElement {
     cmd.attr = def.attr || "";
     cmd.catalog = def.catalog || "";
     cmd.dataTemplate = JSON.stringify({ [def.field]: def.slot === "number" ? "{number}" : "{option}" });
-    if (!String(cmd.responseTemplate || "").trim()) cmd.responseTemplate = this._ex(def.reply);
+    if (!String(cmd.responseTemplate || "").trim()) {
+      cmd.responseTemplate = this._ex(def.slot === "number" ? "reply.attr_number" : "reply.attr_option");
+    }
   }
 
   _attrIncomplete(cmd) {
@@ -1784,8 +1785,6 @@ class LexiAssistPanel extends HTMLElement {
 
   _newAttrCommand(ws, entityId) {
     ws.attributeCommands = ws.attributeCommands || [];
-    const meta = this._getLiveEntities().find((x) => x.entity_id === entityId);
-    const ent = (ws.entities || []).find((e) => e.entityId === entityId);
     const cmd = {
       id: "attr-" + Date.now() + "-" + Math.random().toString(36).slice(2, 5),
       entityId: entityId || "",
@@ -1798,7 +1797,6 @@ class LexiAssistPanel extends HTMLElement {
       numberSuffixes: [],
       attr: "",
       catalog: "",
-      spokenLabel: (ent && ent.spokenLabel) || (meta && meta.friendly_name) || "",
       phrases: [],
       values: [],
       responseTemplate: "",
@@ -1926,7 +1924,6 @@ class LexiAssistPanel extends HTMLElement {
             </div>
             ${active.slot !== "number" ? `<div><label>${this._escapeHtml(this._t("cmd.custom_attr"))}</label><input class="mono" value="${this._escapeHtml(active.attr)}" data-attr-edit="${activeIdx}" data-field="attr" placeholder="effect_list" /></div>` : "<div></div>"}
           ` : ""}
-          <div><label>${this._escapeHtml(this._t("ent.spoken_name"))} ({spoken_label})</label><input value="${this._escapeHtml(active.spokenLabel || "")}" data-attr-edit="${activeIdx}" data-field="spokenLabel" placeholder="${this._escapeHtml(this._eg("ex.spoken_name"))}" /></div>
           <div><label>&nbsp;</label><label style="display:flex;align-items:center;gap:6px;margin:8px 0 0;"><input type="checkbox" style="width:auto;" ${active.enabled !== false ? "checked" : ""} data-attr-edit="${activeIdx}" data-field="enabled" /> ${this._escapeHtml(this._t("opt.enabled"))}</label></div>
         </div>
         <div style="margin-bottom:12px;">
@@ -2004,13 +2001,7 @@ class LexiAssistPanel extends HTMLElement {
           cmd.enabled = e.target.checked;
         } else if (field === "entityId") {
           const eid = val.trim().toLowerCase();
-          const prevDom = String(cmd.entityId || "").split(".")[0];
           cmd.entityId = eid;
-          const meta = this._getLiveEntities().find((x) => x.entity_id === eid);
-          const ent = (ws.entities || []).find((x) => x.entityId === eid);
-          if (!cmd.spokenLabel || cmd._copyOf || prevDom !== eid.split(".")[0]) {
-            cmd.spokenLabel = (ent && ent.spokenLabel) || (meta && meta.friendly_name) || cmd.spokenLabel;
-          }
           const supported = this._attrDefsForEntity(eid);
           const curDef = this._attrDef(cmd.attribute);
           if (supported.length && (!cmd.attribute || (curDef && curDef.domain !== eid.split(".")[0]))) {
@@ -2166,6 +2157,7 @@ class LexiAssistPanel extends HTMLElement {
             <option value="entity_asc" ${this._entSort === "entity_asc" ? "selected" : ""}>${this._escapeHtml(this._t("sort.entity_asc"))}</option>
             <option value="domain_asc" ${this._entSort === "domain_asc" ? "selected" : ""}>${this._escapeHtml(this._t("sort.domain_asc"))}</option>
           </select>
+          <button class="btn" id="openEntModal">+ ${this._escapeHtml(this._t("ent.new"))}</button>
         </div>
       </div>
 
@@ -2322,6 +2314,10 @@ class LexiAssistPanel extends HTMLElement {
     ];
     const settings = ws.settings || {};
     return `
+      <div class="row" style="margin-bottom:14px;">
+        <div class="muted" style="flex:1;min-width:240px;">${this._escapeHtml(this._t("cmd.intro"))}</div>
+        <button class="btn" id="openCmdModal">+ ${this._escapeHtml(this._t("cmd.new"))}</button>
+      </div>
       <div class="domain-grid" style="margin-bottom:20px;">
         ${domains.map((dom) => {
           const acts = (ws.actions || []).filter((a) => (a.domains || []).includes(dom));

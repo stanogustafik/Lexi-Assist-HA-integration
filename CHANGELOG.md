@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.3
+
+### Changes
+- **Attribute commands:** the *Spoken name* field is gone. Voice phrases are whole phrases including the entity name in every form you say (*zrkadlo jas*, *jas zrkadla*, *nastav jas zrkadla na*), and you write the whole voice reply yourself with `{number}` or `{option}` (new default: *Nastavené na {number}.*). Names stored by 1.3.2 are kept only for older replies that still contain `{spoken_label}`.
+- **Add buttons moved into their sections:** *+ New Entity* is next to Find and Sort in Entities, *+ New Command* is in Commands. All add buttons look the same; the top bar keeps only the panel language and *Save & Rebuild*.
+- **Shorter section names:** Entities, Group Commands, Attribute Commands (was Attribute settings), Commands, Combinations, Live Voice Tester — in all 11 panel languages.
+
+### Docs
+- New **Panel Guide** in the README: what to type into every field of every section, with examples in Slovak, Czech, Polish, German and English showing which inflected form goes where.
+
 ## 1.3.2
 
 ### New

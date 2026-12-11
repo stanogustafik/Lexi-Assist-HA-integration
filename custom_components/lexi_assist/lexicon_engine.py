@@ -562,7 +562,13 @@ class LexiconEngine:
                             if not is_passive and "{entity} {action}" in word_orders:
                                 register(f"{noun} {clean_verb}", action, entity)
 
-        # Attribute commands (1.3.2): full phrase per entity + a value from a list or a number.
+        # Attribute commands: whole phrases per entity + a value from a list or a number.
+        # Since 1.3.3 they have no own spoken name; {spoken_label} (kept for older replies and
+        # error messages) falls back to the entity's name in the lexicon.
+        lexicon_labels = {
+            str(e.get("entityId") or ""): str(e.get("spokenLabel") or e.get("friendlyName") or "").strip()
+            for e in workspace.get("entities", []) or []
+        }
         for cmd in workspace.get("attributeCommands", []) or []:
             if not cmd.get("enabled", True):
                 continue
@@ -579,7 +585,11 @@ class LexiconEngine:
                     if field_name
                     else "{}"
                 )
-            spoken = str(cmd.get("spokenLabel") or "").strip() or eid
+            spoken = (
+                str(cmd.get("spokenLabel") or "").split(",")[0].strip()
+                or lexicon_labels.get(eid)
+                or eid
+            )
             pseudo_action = {
                 "id": str(cmd.get("id") or f"attr-{eid}"),
                 "name": str(cmd.get("name") or field_name or call),

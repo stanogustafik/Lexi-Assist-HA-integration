@@ -36,7 +36,7 @@ Home Assistant's built-in voice assistant works well in English, where nouns rar
   - **Group Commands (Command-First Multi-Entity Control):** Define a spoken command first, pick `light.turn_on`, `light.turn_off`, `switch.turn_on`, or `switch.turn_off`, and select multiple `light.*` or `switch.*` entities directly — no need to create Home Assistant Groups.
   - **Direct Full Phrase (Scripts, Scenes & Sequences):** Assign complete natural sentences directly to any script, scene, button, or entity without needing a separate domain verb (e.g. `script.vacuum_kitchen` → *"vacuum kitchen"*, *"uprac kuchyňu"*).
   - **Passive Sensor:** Triggers directly from the sensor's spoken phrase **without needing a verb** (e.g. saying *"bedroom temperature"* / *"teplota v spálni"* immediately reads the live state of `sensor.bedroom_temperature` and replies with the live value).
-- **Attribute Settings (colours, brightness, effects, modes, temperature...):** A dedicated section for whole voice commands that change one attribute of one entity. Pick the entity, pick the attribute it supports, write the phrases and choose the values:
+- **Attribute Commands (colours, brightness, effects, modes, temperature...):** A dedicated section for whole voice commands that change one attribute of one entity. Pick the entity, pick the attribute it supports, write the whole phrases (including the entity name) and choose the values:
   - *farba stromčeka zelená* → `light.turn_on` with `color_name: green`
   - *efekt stromčeka let it snow* → `light.turn_on` with `effect: Let it snow` (e.g. Govee light strings)
   - *nastav jas zrkadla na 50 %* → `light.turn_on` with `brightness_pct: 50`
@@ -44,8 +44,8 @@ Home Assistant's built-in voice assistant works well in English, where nouns rar
   - Covers climate HVAC/preset/fan/swing mode and temperature, light colour/effect/brightness, media source and sound mode, vacuum fan speed, cover position, fan speed and preset, humidifier mode and humidity, water heater, `select` / `input_select`, `number` / `input_number`, plus a **custom service** for anything else.
   - The value can be said after or before the phrase; use `{value}` to put it in the middle (*zasvieť {value} stromček*). Numbers can be said anywhere in the sentence.
   - Values come from **the entity itself** (its live `effect_list`, `hvac_modes`, `source_list`, `options`...), from the **built-in option database** (HVAC/fan/preset modes and colours with spoken aliases in 12 languages), or are **added manually**. Every value can have its own inflected aliases and can be switched off.
-  - Use `{option}` (value as spoken) or `{number}` in the reply.
-- **Duplicate, Find and Duplicate Checks:** Duplicate an entity, group command or attribute setting with one click, find entities by entity ID, name or alias (diacritics ignored), and get a warning before saving phrases that would clash.
+  - You write the whole reply yourself; use `{option}` (value as spoken) or `{number}` in it.
+- **Duplicate, Find and Duplicate Checks:** Duplicate an entity, group command or attribute command with one click, find entities by entity ID, name or alias (diacritics ignored), and get a warning before saving phrases that would clash.
 - **Custom Commands for Any Domain:** Add your own command manually for any Home Assistant service and domain — with a JSON data template.
 - **Translated Panel:** The sidebar panel is available in English, Slovak, Czech, Polish, Croatian, German, Dutch, French, Italian, Russian and Ukrainian (follows your Home Assistant profile language, switchable in the top bar). Placeholder examples follow your voice language.
 - **Non-Destructive Updates:** All user-configured commands, entities, group commands, and voice responses are stored permanently in Home Assistant's `.storage/lexi_assist_workspace` and are always preserved across HACS updates.
@@ -122,8 +122,10 @@ Or manually in HACS:
    - Set **Conversation agent** to **LexiAssist** and save.
 3. **Configure Commands & Pick Your Entities:**
    - Click **LexiAssist** in the Home Assistant left sidebar.
-   - Click **+ Add Command** to define or customize verbs per domain (`light`, `switch`, `lock`, `cover`, `climate`, etc.) and leave the reply empty whenever you prefer silent execution.
-   - Click **+ Add Entity**, search your live Home Assistant entities, choose **Active Control**, **Direct Full Phrase** (auto-selected for `script.*`, `scene.*`, `button.*`, and `automation.*` so you can type complete phrases like *"uprac kuchyňu"*), or **Passive Sensor**, add your aliases/phrases and optional TTS response, and click **Save Entity & Rebuild**.
+   - In **Commands**, click a domain card or **+ New Command** to define or customize verbs per domain (`light`, `switch`, `lock`, `cover`, `climate`, etc.) and leave the reply empty whenever you prefer silent execution.
+   - In **Entities**, click **+ New Entity**, search your live Home Assistant entities, choose **Active Control**, **Direct Full Phrase** (auto-selected for `script.*`, `scene.*`, `button.*`, and `automation.*` so you can type complete phrases like *"uprac kuchyňu"*), or **Passive Sensor**, add your aliases/phrases and optional TTS response, and click **Save Entity & Rebuild**.
+   - Set up colours, brightness, effects or modes in **Attribute Commands** and multi-entity commands in **Group Commands**.
+   - See the **Panel Guide** below for what to type into each field, with examples in several languages.
    - Use **Live Voice Tester** right inside the sidebar panel to dry-run phrases or execute them live on your Home Assistant instance.
 
 ### Optional: Using the Auto-Generated Automations YAML
@@ -134,6 +136,112 @@ automation lexi_assist: !include lexi_assist_automations.yaml
 ```
 
 > **Note:** For medium and large setups (1,000+ combinations), we recommend using **LexiAssist as the Conversation Agent** without `!include`-ing the YAML file into Home Assistant's automation engine (see Performance & Scalability below).
+
+---
+
+## Panel Guide: How to Fill In Each Section
+
+LexiAssist never guesses grammar. It only recognises the word forms you type. In languages with cases (Slovak, Czech, Polish, Croatian, Russian, Ukrainian, partly German) the same thing is said in different forms depending on the sentence: *zrkadlo* / *jas zrkadla* / *nad zrkadlom*. **Type every form you actually say.** The examples below show the same setup in several languages, so you can see which form belongs in which field.
+
+General rules for every section:
+
+- Separate phrases and aliases with commas.
+- Case and diacritics are ignored when matching (*spalnovu lampu* = *spálňovú lampu*), and polite filler words from **Commands → Engine & Fallback Settings** (*prosím*, *please*, *bitte*…) are dropped before matching.
+- An empty voice reply means silent execution.
+- Nothing is active until you click **Save & Rebuild** in the top bar.
+
+### Entities
+
+Click **+ New Entity**, pick the entity from your Home Assistant and choose a **Behavior Mode**.
+
+**Active Control (verb + entity)** — the verbs come from the **Commands** section, the entity names from here. LexiAssist joins them in both orders (*zažni lampu*, *lampu zažni*).
+
+| Field | What to type | 🇸🇰 Slovak | 🇨🇿 Czech | 🇵🇱 Polish | 🇩🇪 German | 🇬🇧 English |
+|---|---|---|---|---|---|---|
+| Entity ID | The HA entity | `light.bedroom_lamp` | `light.bedroom_lamp` | `light.bedroom_lamp` | `light.bedroom_lamp` | `light.bedroom_lamp` |
+| Spoken Name | The form used in replies (`{spoken_label}`) — the form that fits your reply sentence | spálňovú lampu | lampu v ložnici | lampę w sypialni | die Schlafzimmerlampe | bedroom lamp |
+| Inflected Spoken Aliases | The **object form** (accusative) that follows a verb — every variant you say | spálňovú lampu, lampu v spálni, lampu | lampu v ložnici, ložnicovou lampu, lampu | lampę w sypialni, lampę | Schlafzimmerlampe, Lampe im Schlafzimmer | bedroom lamp, lamp |
+| Optional Voice Reply | Whole sentence, `{spoken_label}` = Spoken Name | Zapínam {spoken_label}. | Rozsvěcím {spoken_label}. | Włączam {spoken_label}. | Ich schalte {spoken_label} ein. | Turning on {spoken_label}. |
+| **You say** | | *zažni spálňovú lampu* | *rozsviť lampu v ložnici* | *włącz lampę w sypialni* | *Schlafzimmerlampe an* | *turn on bedroom lamp* |
+
+> Typing only the Slovak nominative *spálňová lampa* is not enough for *zažni spálňovú lampu* (at best it is caught by fuzzy matching) — after a verb you say the accusative, so that is the form to type. German articles (*die*, *den*, *der*) are filler words, so *Schlafzimmerlampe* is enough.
+
+**Direct Full Phrase (scripts, scenes, buttons, automations)** — type complete sentences; no verb from Commands is added.
+
+| Field | 🇸🇰 Slovak | 🇨🇿 Czech | 🇵🇱 Polish | 🇩🇪 German | 🇬🇧 English |
+|---|---|---|---|---|---|
+| Entity ID | `script.vacuum_kitchen` | `script.vacuum_kitchen` | `script.vacuum_kitchen` | `script.vacuum_kitchen` | `script.vacuum_kitchen` |
+| Full Spoken Command Phrases | uprac kuchyňu, povysávaj kuchyňu | ukliď kuchyň, vysaj kuchyň | posprzątaj kuchnię, odkurz kuchnię | Küche saugen, sauge die Küche | vacuum the kitchen, clean the kitchen |
+| Voice reply | Upratujem kuchyňu. | Uklízím kuchyň. | Sprzątam kuchnię. | Ich sauge die Küche. | Cleaning the kitchen. |
+
+**Passive Sensor** — the phrase alone reads the sensor, no verb needed. Use `{state}` for the live value.
+
+| Field | 🇸🇰 Slovak | 🇨🇿 Czech | 🇵🇱 Polish | 🇩🇪 German | 🇬🇧 English |
+|---|---|---|---|---|---|
+| Entity ID | `sensor.bedroom_temperature` | `sensor.bedroom_temperature` | `sensor.bedroom_temperature` | `sensor.bedroom_temperature` | `sensor.bedroom_temperature` |
+| Passive Trigger Phrases | teplota v spálni, aká je teplota v spálni | teplota v ložnici, jaká je teplota v ložnici | temperatura w sypialni, jaka jest temperatura w sypialni | Temperatur im Schlafzimmer, wie warm ist es im Schlafzimmer | bedroom temperature, how warm is the bedroom |
+| Voice Assist Response | V spálni je {state} stupňov. | V ložnici je {state} stupňů. | W sypialni jest {state} stopni. | Im Schlafzimmer sind es {state} Grad. | The bedroom is at {state} degrees. |
+
+Other tools in this section: **Find** (entity ID, name or alias), **Sort**, the mode filter, and **Duplicate** — copy an entity with all its settings, then pick another HA entity in *Entity ID* and adjust the aliases. Saving an unchanged copy shows a duplicate warning.
+
+### Group Commands
+
+One phrase for several lights or switches at once — no Home Assistant groups needed. Click **+ New Group Command**.
+
+| Field | What to type | 🇸🇰 Slovak | 🇨🇿 Czech | 🇵🇱 Polish | 🇩🇪 German | 🇬🇧 English |
+|---|---|---|---|---|---|---|
+| Command Phrases | Whole sentences | zhasni všetko, zhasni všetky svetlá | zhasni všechno, zhasni všechna světla | zgaś wszystko, wyłącz wszystkie światła | alles aus, alle Lichter aus | all lights off, turn off everything |
+| Action | Turn on / off lights or switches | Turn Off Lights | Turn Off Lights | Turn Off Lights | Turn Off Lights | Turn Off Lights |
+| Target entities | Click every entity it should control | `light.kitchen`, `light.hall`, … | | | | |
+| Voice reply | Whole sentence or empty | Zhasínam všetko. | Zhasínám všechno. | Gaszę wszystko. | Alles ist aus. | All lights are off. |
+
+### Attribute Commands
+
+Commands that set a **value**: colour, brightness, effect, HVAC / preset / fan mode, temperature, cover position, media source, … Click **+ New Attribute Command**, pick the entity and the attribute it supports.
+
+> **Voice phrases are whole phrases including the entity name.** Writing only *jas* / *brightness* is not enough — write *zrkadlo jas*, *jas zrkadla*, … in every form you say. The value (number or item from the list) is added by LexiAssist.
+
+**Number attributes** (brightness %, temperature, position) — say the number anywhere in the sentence, with or without `%` / *percent* / *degrees*.
+
+| Field | 🇸🇰 Slovak | 🇨🇿 Czech | 🇵🇱 Polish | 🇩🇪 German | 🇬🇧 English |
+|---|---|---|---|---|---|
+| Entity / Attribute | `light.mirror` · Brightness | `light.mirror` · Brightness | `light.mirror` · Brightness | `light.mirror` · Brightness | `light.mirror` · Brightness |
+| Voice phrases | zrkadlo jas, jas zrkadla, nastav jas zrkadla na, svetlo nad zrkadlom | zrcadlo jas, jas zrcadla, nastav jas zrcadla na, světlo nad zrcadlem | lustro jasność, jasność lustra, ustaw jasność lustra na, światło nad lustrem | Spiegel Helligkeit, Helligkeit vom Spiegel, Spiegellicht auf | mirror brightness, set mirror brightness to, mirror light |
+| Voice reply | Jas zrkadla je {number} %. | Jas zrcadla je {number} %. | Jasność lustra: {number} %. | Spiegel auf {number} %. | Mirror set to {number} %. |
+| **You say** | *zrkadlo jas 15*, *nastav jas zrkadla na 50 %* | *jas zrcadla 40 procent* | *ustaw jasność lustra na 30 %* | *Spiegel Helligkeit 60* | *set mirror brightness to 70 percent* |
+
+**List attributes** (colour, effect, modes) — the value is said after or before the phrase. To put it in the middle, write `{value}` into the phrase. Values come from the entity itself (e.g. its `effect_list`), from the built-in database (colours, HVAC modes…) or are added by hand; each value can have its own inflected aliases.
+
+| Field | 🇸🇰 Slovak | 🇨🇿 Czech | 🇵🇱 Polish | 🇩🇪 German | 🇬🇧 English |
+|---|---|---|---|---|---|
+| Entity / Attribute | `light.tree` · Colour | `light.tree` · Colour | `light.tree` · Colour | `light.tree` · Colour | `light.tree` · Colour |
+| Voice phrases | farba stromčeka, stromček farba, zasvieť stromček {value} | barva stromečku, stromeček barva, rozsviť stromeček {value} | kolor choinki, choinka kolor, zaświeć choinkę {value} | Baumfarbe, Farbe vom Baum, mach den Baum {value} | tree colour, colour of the tree, make the tree {value} |
+| Value `green` → aliases | zelená, na zeleno, zelenú | zelená, zeleně, na zeleno | zielony, na zielono | grün | green |
+| Voice reply | Stromček svieti {option}. | Stromeček svítí {option}. | Choinka świeci {option}. | Der Baum leuchtet {option}. | The tree is now {option}. |
+| **You say** | *farba stromčeka zelená*, *zasvieť stromček na zeleno* | *barva stromečku zelená* | *zaświeć choinkę na zielono* | *Baumfarbe grün* | *make the tree green* |
+
+The reply is written by you as a whole sentence: `{number}` = the spoken number, `{option}` = the value as you said it. The **Example sentences** box under the editor shows a few sentences the command will understand.
+
+### Commands
+
+Spoken verbs per domain for on / off style commands, used by **Active Control** entities. Click a domain card, or **+ New Command**.
+
+| Field | 🇸🇰 Slovak | 🇨🇿 Czech | 🇵🇱 Polish | 🇩🇪 German | 🇬🇧 English |
+|---|---|---|---|---|---|
+| `light.turn_on` aliases | zažni, zasvieť, zapni, rozsvieť | rozsviť, zapni, zažni | włącz, zapal, zaświeć | an, einschalten, mach an | turn on, switch on |
+| `light.turn_off` aliases | zhasni, vypni | zhasni, vypni | wyłącz, zgaś | aus, ausschalten, mach aus | turn off, switch off |
+| `cover.close_cover` aliases | zatvor, zavri, zatiahni | zavři, zatáhni | zamknij, zasłoń | zu, schließen | close, shut |
+| Default voice reply | Zapínam {spoken_label}. | Rozsvěcím {spoken_label}. | Włączam {spoken_label}. | Ich schalte {spoken_label} ein. | Turning on {spoken_label}. |
+
+Verbs are imperatives and do not change with the entity; the entity aliases carry the case. A per-entity reply in **Entities** overrides the default reply. **Custom command** adds any other Home Assistant service with a JSON data template. **Engine & Fallback Settings** (fallback AI agent, filler words, system replies, diacritics folding, fuzzy matching) are at the bottom of this section.
+
+### Combinations
+
+Read-only overview of every phrase LexiAssist generated (phrase → entity → action → reply) and the generated `lexi_assist_automations.yaml` with a **Copy YAML** button. Use it to check that the word form you say is in the list. **Index Collisions** at the top shows phrases that point to more than one target — rename one of them.
+
+### Live Voice Tester
+
+Type a sentence exactly as Whisper would write it. **Dry-Run Match** shows what would be matched (match type, entity, service data, reply) without touching your devices; **Run on Real HA** executes it. *No Local Match* means the form you typed is not in **Combinations** — add the missing form to the aliases or phrases.
 
 ---
 
@@ -154,7 +262,7 @@ Voice → Whisper (STT) → LexiAssist (< 1 ms local check)
    - Go to **Settings → Voice Assistants**, open your voice pipeline, and set **Conversation agent** to **LexiAssist**.
 3. **Select Your Fallback AI Agent inside LexiAssist:**
    - Open **LexiAssist** in the Home Assistant left sidebar.
-   - Go to **Commands & Grammar → Engine & Fallback Settings**.
+   - Go to **Commands → Engine & Fallback Settings**.
    - In **Optional Fallback AI Conversation Agent**, choose your AI agent from the dropdown (for example `conversation.google_generative_ai_conversation`, `conversation.openai_conversation`, or `conversation.ollama_conversation`).
    - Click **Save & Rebuild**.
    - *(Alternatively, you can also set the fallback agent during initial integration setup or under **Settings → Devices & Services → LexiAssist → Configure**.)*
