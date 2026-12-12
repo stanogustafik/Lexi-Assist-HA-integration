@@ -35,7 +35,7 @@ Home Assistant's built-in voice assistant works well in English, where nouns rar
 - **Inflected Entity Aliases (Live HA Autocomplete):** Pick any real entity directly from your Home Assistant installation (synced live from `hass.states` and Area/Entity Registries) and assign the exact inflected forms you naturally say (e.g. `light.pc_lamp_zb` → *spálňovú lampu, lampu v spálni*; `switch.christmas_tree` → *vianočný stromček, stromček*).
 - **Active Controls, Direct Full-Phrase Scripts, Group Commands & Passive Sensors:**
   - **Active Control:** Combines your domain verbs with your entity aliases (`action + entity`) to call real Home Assistant services and speak an optional confirmation reply (or stay silent if left empty).
-  - **Group Commands (Command-First Multi-Entity Control):** Define a spoken command first, pick `light.turn_on`, `light.turn_off`, `switch.turn_on`, or `switch.turn_off`, and select multiple `light.*` or `switch.*` entities directly — no need to create Home Assistant Groups.
+  - **Group Commands (Command-First Multi-Entity Control):** Define a spoken command first, pick *Turn on*, *Turn off* or *Toggle*, and select the target entities — they can mix lights, switches, fans, media players, climate, scripts and other on/off domains. No need to create Home Assistant Groups.
   - **Direct Full Phrase (Scripts, Scenes & Sequences):** Assign complete natural sentences directly to any script, scene, button, or entity without needing a separate domain verb (e.g. `script.vacuum_kitchen` → *"vacuum kitchen"*, *"uprac kuchyňu"*).
   - **Passive Sensor:** Triggers directly from the sensor's spoken phrase **without needing a verb** (e.g. saying *"bedroom temperature"* / *"teplota v spálni"* immediately reads the live state of `sensor.bedroom_temperature` and replies with the live value).
 - **Attribute Commands (colours, brightness, effects, modes, temperature...):** A dedicated section for whole voice commands that change one attribute of one entity. Pick the entity, pick the attribute it supports, write the whole phrases (including the entity name) and choose the values:
@@ -47,7 +47,8 @@ Home Assistant's built-in voice assistant works well in English, where nouns rar
   - The value can be said after or before the phrase; use `{value}` to put it in the middle (*zasvieť {value} stromček*). Numbers can be said anywhere in the sentence.
   - Values come from **the entity itself** (its live `effect_list`, `hvac_modes`, `source_list`, `options`...), from the **built-in option database** (HVAC/fan/preset modes and colours with spoken aliases in 12 languages), or are **added manually**. Every value can have its own inflected aliases and can be switched off.
   - You write the whole reply yourself; use `{option}` (value as spoken) or `{number}` in it.
-- **Duplicate, Find and Duplicate Checks:** Duplicate an entity, group command or attribute command with one click, find entities by entity ID, name or alias (diacritics ignored), and get a warning before saving phrases that would clash.
+- **Remote Control Keys:** Send keys such as *MUTE* or *VOLUME_UP* to `remote.*` entities (e.g. Android TV) with phrases like *stíš televízor*.
+- **Smart Search, Duplicate and Duplicate Checks:** Find entities by name, area, alias or entity ID with words in any order (diacritics and word endings ignored), duplicate an entity, group command or attribute command with one click, and get a warning before saving phrases that would clash.
 - **Custom Commands for Any Domain:** Add your own command manually for any Home Assistant service and domain — with a JSON data template.
 - **Translated Panel:** The sidebar panel is available in English, Slovak, Czech, Polish, Croatian, German, Dutch, French, Italian, Russian and Ukrainian (follows your Home Assistant profile language, switchable in the top bar). Placeholder examples follow your voice language.
 - **Non-Destructive Updates:** All user-configured commands, entities, group commands, and voice responses are stored permanently in Home Assistant's `.storage/lexi_assist_workspace` and are always preserved across HACS updates.
@@ -124,8 +125,8 @@ Or manually in HACS:
    - Set **Conversation agent** to **LexiAssist** and save.
 3. **Configure Commands & Pick Your Entities:**
    - Click **LexiAssist** in the Home Assistant left sidebar.
-   - In **Commands**, click a domain card or **+ New Command** to define or customize verbs per domain (`light`, `switch`, `lock`, `cover`, `climate`, etc.) and leave the reply empty whenever you prefer silent execution.
-   - In **Entities**, click **+ New Entity**, search your live Home Assistant entities, choose **Active Control**, **Direct Full Phrase** (auto-selected for `script.*`, `scene.*`, `button.*`, and `automation.*` so you can type complete phrases like *"uprac kuchyňu"*), or **Passive Sensor**, add your aliases/phrases and optional TTS response, and click **Save Entity & Rebuild**.
+   - In **Commands**, click a domain in the list or **+ New Command** to define or customize verbs per domain (`light`, `switch`, `lock`, `cover`, `climate`, etc.) and leave the reply empty whenever you prefer silent execution.
+   - In **Entities**, click **+ New Entity**, search your live Home Assistant entities, choose **Active Control**, **Direct Full Phrase** (auto-selected for `script.*`, `scene.*`, `button.*`, and `automation.*` so you can type complete phrases like *"uprac kuchyňu"*), or **Passive Sensor**, add your aliases/phrases and optional TTS response, and click **Save & Rebuild** in the top bar.
    - Set up colours, brightness, effects or modes in **Attribute Commands** and multi-entity commands in **Group Commands**.
    - See the **Panel Guide** below for what to type into each field, with examples in several languages.
    - Use **Live Voice Tester** right inside the sidebar panel to dry-run phrases or execute them live on your Home Assistant instance.
