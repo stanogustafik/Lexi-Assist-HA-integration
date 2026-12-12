@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.3.4
+
+### New
+- **Group commands for every on/off domain.** A group command now has the action *Turn on*, *Turn off* or *Toggle* and its targets can mix lights, switches, fans, `input_boolean`, media players, climate, humidifiers, water heaters, remotes, sirens, cameras, automations and scripts (e.g. *idem spať* turns off `light.*`, `switch.tv_socket` and `fan.bedroom` at once). LexiAssist calls each domain's own service. *Toggle* is offered only where the domain supports it; unsupported targets are greyed out or listed in a warning; turning off an automation shows a warning. The target list has domain filter buttons. Existing light / switch group commands are converted automatically.
+- **Smart entity search everywhere** (new entity, Find in Entities, group targets, the Entity field of Attribute Commands): words in any order, no case or diacritics, word prefixes and different word endings — *natasha big* and *Natasi* both find `light.big_natasha_light` (*Svetlo u Natasi*). Searches the name, aliases, area and entity ID; name matches first. The Entity field of Attribute Commands uses the same picker instead of the browser's suggestion list.
+- **Remote control keys:** new attribute *Remote control (send_command)* for `remote.*` entities. It calls `remote.send_command` with the chosen key; *Load from database* adds common keys (POWER, MUTE, VOLUME_UP/DOWN, CHANNEL_UP/DOWN, HOME, BACK, MENU, arrows, OK, PLAY/PAUSE) with spoken aliases in 12 languages.
+- **Combinations: search, filters and sorting.** Search in phrase, entity, action and reply; filter by source (entities, group commands, attribute commands) and *Only collisions*; sort by phrase A–Z / Z–A, entity, action, match type, newest / oldest; counter *shown X of Y*. A new *Type* column shows exact / number / option / query. Clicking *Index Collisions* opens the collision filter.
+
+### Changes
+- **No more pop-up windows.** *+ New Entity* creates an item marked *new* in the list with the editor on the right. Commands shows the domains on the left (with a preview of their verbs) and the editor on the right; *+ New Command* adds a custom command inline; Engine & Fallback Settings are the first item of the list. Everything is saved with the one **Save & Rebuild** button, which shows **•** while there are unsaved changes; the browser warns before closing or reloading the page with unsaved changes.
+- **Fixed layout:** the top bar, tabs and section toolbar stay in place; only the list of saved items scrolls, the editor on the right has its own scroll, and the Combinations table header stays visible. On narrow screens the sections stack.
+- **Clearer timing:** the message after saving says it is the index compile time (only on save) — a voice command is matched in a fraction of a millisecond.
+
+### Performance
+- Fuzzy matching (typos) is 5–9× faster thanks to a cheap pre-check before the full comparison; a sentence that is not in the lexicon is rejected in ~1–2 ms even at 30,000 combinations. Results are identical to 1.3.3 (verified on 1,800 test sentences).
+- Rebuild on save is about 2× faster (cached text normalisation, one combined filler-word pattern).
+
+### Docs
+- README in 8 languages: English, Deutsch, Nederlands, Polski, Čeština, Slovenčina, Italiano, Français.
+- Performance section rewritten with measured numbers, a *Rebuild on Save* column and a Raspberry Pi 4 estimate; Panel Guide updated for the new layout, group commands and an Android TV remote example.
+
 ## 1.3.3
 
 ### Changes

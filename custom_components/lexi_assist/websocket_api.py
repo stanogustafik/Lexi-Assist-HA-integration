@@ -196,7 +196,12 @@ async def ws_apply_language_pack(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "lexi_assist/get_combinations",
-        vol.Optional("limit", default=250): int,
+        vol.Optional("limit", default=500): int,
+        vol.Optional("query", default=""): str,
+        vol.Optional("sort", default="phrase_asc"): str,
+        vol.Optional("source", default="all"): vol.In(["all", "entity", "group", "attribute"]),
+        vol.Optional("only_collisions", default=False): bool,
+        vol.Optional("include_yaml", default=True): bool,
     }
 )
 @callback
@@ -205,34 +210,19 @@ def ws_get_combinations(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Return generated phrase combinations and native conversation automations YAML."""
+    """Return a searched / sorted page of phrase combinations (and the automations YAML)."""
     runtime = hass.data[DOMAIN]
     engine: LexiconEngine = runtime["engine"]
-    limit = max(1, min(int(msg.get("limit", 250)), 2000))
-
-    items = [
-        {
-            "phrase": p.phrase,
-            "key": p.key,
-            "entity_id": p.entity_id,
-            "service": "Passive Reply" if p.intent_type == "query" else p.service,
-            "response": p.response_template.replace("{spoken_label}", p.spoken_label).replace(
-                "{option}", p.option_label
-            ),
-            "option": p.option_value,
-        }
-        for p in engine.phrases[:limit]
-    ]
-
-    connection.send_result(
-        msg["id"],
-        {
-            "total": engine.phrase_count,
-            "phrases": items,
-            "automations_yaml": engine.render_automations_yaml(),
-            "collisions": engine.collisions[:50],
-        },
+    result = engine.list_combinations(
+        query=msg["query"],
+        sort=msg["sort"],
+        source=msg["source"],
+        only_collisions=msg["only_collisions"],
+        limit=msg["limit"],
     )
+    if msg["include_yaml"]:
+        result["automations_yaml"] = engine.render_automations_yaml()
+    connection.send_result(msg["id"], result)
 
 
 @websocket_api.websocket_command(
@@ -282,14 +272,14 @@ async def ws_test_phrase(
                 .replace("{entity}", entity_id)
             )
             if msg.get("execute") and result.get("service_call"):
-                sc = result["service_call"]
-                await hass.services.async_call(
-                    sc["domain"],
-                    sc["service"],
-                    sc.get("data", {}),
-                    target=sc.get("target"),
-                    blocking=True,
-                )
+                for sc in result.get("service_calls") or [result["service_call"]]:
+                    await hass.services.async_call(
+                        sc["domain"],
+                        sc["service"],
+                        sc.get("data", {}),
+                        target=sc.get("target"),
+                        blocking=True,
+                    )
                 result["executed"] = True
 
     connection.send_result(msg["id"], result)

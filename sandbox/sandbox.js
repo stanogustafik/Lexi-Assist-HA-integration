@@ -5,7 +5,7 @@ const PYODIDE = "https://cdn.jsdelivr.net/pyodide/v0.27.2/full/";
 const WS_KEY = "lexi-sandbox-workspace-v1";
 const ST_KEY = "lexi-sandbox-states-v1";
 const VOICE_LANG = "sk";
-const PANEL_VERSION = "1.3.3";
+const PANEL_VERSION = "1.3.4";
 
 const AREAS = {
   "light.obyvacka_strop": "Obývačka", "light.vianocna_retaz": "Obývačka", "climate.klima_obyvacka": "Obývačka",
@@ -14,7 +14,8 @@ const AREAS = {
   "humidifier.zvlhcovac": "Spálňa", "light.kuchynska_linka": "Kuchyňa", "switch.kavovar": "Kuchyňa",
   "binary_sensor.okno_kuchyna": "Kuchyňa", "script.uprac_kuchynu": "Kuchyňa", "sensor.vlhkost_kupelna": "Kúpeľňa",
   "fan.ventilator_pracovna": "Pracovňa", "lock.vchodove_dvere": "Chodba", "vacuum.robot": "Chodba",
-  "select.rezim_bojlera": "Kúpeľňa",
+  "select.rezim_bojlera": "Kúpeľňa", "remote.android_tv": "Obývačka", "light.big_natasha_light": "Detská izba",
+  "input_boolean.rezim_hosti": "Chodba",
 };
 
 const DEFAULT_STATES = () => ({
@@ -24,6 +25,9 @@ const DEFAULT_STATES = () => ({
   "light.kuchynska_linka": ["off", { friendly_name: "Kuchynská linka" }],
   "switch.vianocny_stromcek": ["off", { friendly_name: "Vianočný stromček" }],
   "switch.kavovar": ["off", { friendly_name: "Kávovar" }],
+  "light.big_natasha_light": ["off", { friendly_name: "Svetlo u Natasi", supported_color_modes: ["brightness"] }],
+  "remote.android_tv": ["on", { friendly_name: "Android TV", activity_list: ["YouTube", "Netflix"] }],
+  "input_boolean.rezim_hosti": ["off", { friendly_name: "Režim hostí" }],
   "climate.klima_obyvacka": ["off", { friendly_name: "Klíma obývačka", hvac_modes: ["off", "cool", "heat", "auto", "dry", "fan_only"], preset_modes: ["eco", "comfort", "boost", "sleep"], preset_mode: "comfort", fan_modes: ["auto", "low", "medium", "high"], fan_mode: "auto", temperature: 22, current_temperature: 23.4, unit_of_measurement: "°C" }],
   "cover.zaluzie_spalna": ["open", { friendly_name: "Žalúzie spálňa", current_position: 100 }],
   "lock.vchodove_dvere": ["locked", { friendly_name: "Vchodové dvere" }],
@@ -133,6 +137,7 @@ function callService(domain, service, data = {}, target = {}) {
       case "set_mode": setState(id, "on", { mode: d.mode }); break;
       case "set_humidity": setState(id, s.state, { humidity: Number(d.humidity) }); break;
       case "set_value": setState(id, d.value); break;
+      case "send_command": notes.push("príkaz ovládača: " + [].concat(d.command || []).join(", ")); break;
       default: notes.push("služba sa v sandboxe nesimuluje (stav bez zmeny)");
     }
   }
@@ -192,8 +197,9 @@ async function callWS(msg) {
   const res = JSON.parse(bridge.handle(JSON.stringify(msg), JSON.stringify(wsContext())));
   if (res._persist) { store.set(WS_KEY, JSON.stringify(res._persist)); delete res._persist; }
   if (res._execute) {
-    const sc = res.service_call;
-    callService(sc.domain, sc.service, sc.data || {}, sc.target || {});
+    for (const sc of res.service_calls && res.service_calls.length ? res.service_calls : [res.service_call]) {
+      callService(sc.domain, sc.service, sc.data || {}, sc.target || {});
+    }
     res.executed = true;
     delete res._execute;
   }

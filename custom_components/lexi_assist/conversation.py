@@ -78,14 +78,16 @@ class LexiAssistConversationEntity(conversation.ConversationEntity):
                     )
             else:
                 try:
-                    await self.hass.services.async_call(
-                        service_call["domain"],
-                        service_call["service"],
-                        service_call.get("data", {}),
-                        target=service_call.get("target"),
-                        blocking=True,
-                        context=user_input.context,
-                    )
+                    # Group commands switch several domains: one call per domain.
+                    for call in result.get("service_calls") or [service_call]:
+                        await self.hass.services.async_call(
+                            call["domain"],
+                            call["service"],
+                            call.get("data", {}),
+                            target=call.get("target"),
+                            blocking=True,
+                            context=user_input.context,
+                        )
                     speech = (
                         response_tpl.replace("{spoken_label}", spoken_label)
                         .replace("{number}", "" if num_val is None else str(num_val))
