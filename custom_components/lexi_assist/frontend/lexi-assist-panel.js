@@ -1060,6 +1060,7 @@ class LexiAssistPanel extends HTMLElement {
           background: var(--card-background-color, #ffffff); box-shadow: 0 8px 24px rgba(15, 23, 42, 0.18);
         }
         .sugg-item[disabled] { opacity: 0.5; cursor: not-allowed; }
+        [hidden] { display: none !important; }
         .warn-box { border: 1px solid rgba(217,119,6,0.5); background: rgba(217,119,6,0.08); color: #b45309; border-radius: 8px; padding: 8px 10px; font-size: 12px; margin-bottom: 10px; }
         .card {
           background: var(--card-background-color, #ffffff);
@@ -1986,7 +1987,7 @@ class LexiAssistPanel extends HTMLElement {
               <div class="muted" style="margin-top:3px;">${this._escapeHtml((c.phrases || []).slice(0, 3).join(", "))}</div>
             </button>`).join("")}
         </div>
-        <div class="card">${editor}</div>
+        <div class="card editor-card">${editor}</div>
       </div>
     `;
   }
