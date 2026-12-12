@@ -282,14 +282,14 @@ async def ws_test_phrase(
                 .replace("{entity}", entity_id)
             )
             if msg.get("execute") and result.get("service_call"):
-                sc = result["service_call"]
-                await hass.services.async_call(
-                    sc["domain"],
-                    sc["service"],
-                    sc.get("data", {}),
-                    target=sc.get("target"),
-                    blocking=True,
-                )
+                for sc in result.get("service_calls") or [result["service_call"]]:
+                    await hass.services.async_call(
+                        sc["domain"],
+                        sc["service"],
+                        sc.get("data", {}),
+                        target=sc.get("target"),
+                        blocking=True,
+                    )
                 result["executed"] = True
 
     connection.send_result(msg["id"], result)

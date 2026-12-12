@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
+from functools import lru_cache
 import json
 import re
 import time
@@ -11,34 +12,54 @@ from typing import Any
 import unicodedata
 
 
+_RE_PUNCT = re.compile(r"[^\w\s.,%-]", re.UNICODE)
+_RE_DECIMAL = re.compile(r"(\d),(\d)")
+_RE_SPACES = re.compile(r"\s+")
+
+
+@lru_cache(maxsize=131072)
 def normalize_text(text: str, fold_diacritics: bool = True) -> str:
-    """Normalize text for O(1) lookup, optionally folding diacritics."""
+    """Normalize text for O(1) lookup, optionally folding diacritics.
+
+    Cached: a rebuild after Save normalizes mostly the same phrases again.
+    """
     value = text.lower().strip()
-    if fold_diacritics:
+    if fold_diacritics and not value.isascii():
         value = unicodedata.normalize("NFD", value)
         value = "".join(ch for ch in value if unicodedata.category(ch) != "Mn")
-    value = re.sub(r"[^\w\s.,%-]", " ", value, flags=re.UNICODE)
-    value = re.sub(r"(\d),(\d)", r"\1.\2", value)
+    value = _RE_PUNCT.sub(" ", value)
+    value = _RE_DECIMAL.sub(r"\1.\2", value)
     value = value.replace(",", " ")
-    return re.sub(r"\s+", " ", value).strip()
+    return _RE_SPACES.sub(" ", value).strip()
+
+
+@lru_cache(maxsize=64)
+def _filler_pattern(fillers: tuple[str, ...], fold_diacritics: bool) -> re.Pattern[str] | None:
+    cleaned = sorted(
+        {normalize_text(w, fold_diacritics) for w in fillers if w.strip()} - {""},
+        key=len,
+        reverse=True,
+    )
+    if not cleaned:
+        return None
+    return re.compile(r"\s(?:" + "|".join(re.escape(f) for f in cleaned) + r")(?=\s)")
 
 
 def strip_fillers(normalized: str, filler_words: list[str], fold_diacritics: bool) -> str:
     """Remove polite / filler words so natural speech still hits the exact index."""
     if not filler_words:
         return normalized
-    cleaned_fillers = sorted(
-        {normalize_text(w, fold_diacritics) for w in filler_words if w.strip()},
-        key=len,
-        reverse=True,
-    )
+    pattern = _filler_pattern(tuple(filler_words), fold_diacritics)
+    if pattern is None:
+        return normalized
     result = f" {normalized} "
-    for filler in cleaned_fillers:
-        if not filler:
-            continue
-        pattern = r"\s" + re.escape(filler) + r"(?=\s)"
-        result = re.sub(pattern, " ", result)
-    return re.sub(r"\s+", " ", result).strip()
+    # Repeat: adjacent fillers share the separating space ("prosím mi").
+    while True:
+        new = pattern.sub(" ", result)
+        if new == result:
+            break
+        result = new
+    return _RE_SPACES.sub(" ", result).strip()
 
 
 def extract_numeric_slot(
@@ -154,19 +175,80 @@ def _slot_field(action: dict[str, Any]) -> str:
     return ""
 
 
+# Domains a group command can switch (1.3.4). Each target gets the service of its own domain.
+GROUP_ACTIONS = ("turn_on", "turn_off", "toggle")
+GROUP_DOMAINS: dict[str, tuple[str, ...]] = {
+    "light": GROUP_ACTIONS,
+    "switch": GROUP_ACTIONS,
+    "fan": GROUP_ACTIONS,
+    "input_boolean": GROUP_ACTIONS,
+    "media_player": GROUP_ACTIONS,
+    "climate": GROUP_ACTIONS,
+    "humidifier": GROUP_ACTIONS,
+    "water_heater": ("turn_on", "turn_off"),
+    "remote": GROUP_ACTIONS,
+    "siren": GROUP_ACTIONS,
+    "camera": ("turn_on", "turn_off"),
+    "automation": GROUP_ACTIONS,
+    "script": GROUP_ACTIONS,
+}
+
+
+def group_action(grp: dict[str, Any]) -> str:
+    """turn_on / turn_off / toggle of a group command (1.3.3 and older stored light.turn_off etc.)."""
+    act = str(grp.get("action") or "").strip()
+    if act in GROUP_ACTIONS:
+        return act
+    svc = str(grp.get("service") or "light.turn_off").strip()
+    act = svc.split(".", 1)[-1]
+    return act if act in GROUP_ACTIONS else "turn_off"
+
+
+def group_service_calls(action: str, entity_ids: list[str]) -> list[dict[str, Any]]:
+    """One service call per domain, in the order the domains first appear."""
+    by_domain: dict[str, list[str]] = {}
+    for eid in entity_ids:
+        dom = eid.split(".", 1)[0]
+        if action not in GROUP_DOMAINS.get(dom, ("turn_on", "turn_off")):
+            continue
+        by_domain.setdefault(dom, []).append(eid)
+    return [
+        {
+            "domain": dom,
+            "service": action,
+            "target": {"entity_id": ids if len(ids) > 1 else ids[0]},
+            "data": {},
+        }
+        for dom, ids in by_domain.items()
+    ]
+
+
+def _migrate_groups(workspace: dict[str, Any]) -> bool:
+    changed = False
+    for grp in workspace.get("groupCommands") or []:
+        if grp.get("action") not in GROUP_ACTIONS:
+            grp["action"] = group_action(grp)
+            changed = True
+    return changed
+
+
 def migrate_workspace(workspace: dict[str, Any]) -> bool:
-    """Move 1.3.0/1.3.1 "set" commands into per-entity attribute commands (1.3.2).
+    """Bring a stored workspace up to date; returns True when it changed.
+
+    1.3.4: group commands store a domain-free action (turn_on / turn_off / toggle).
+    1.3.2: move 1.3.0/1.3.1 "set" commands into per-entity attribute commands.
 
     Every enabled active entity of a set command's domain gets one attribute command with
     phrases "<verb> <entity form>" (option commands also "<verb> {value} <entity form>"),
     its effective values and its reply. The set command and the entity's per-command values
     and replies are then removed. Returns True when the workspace changed.
     """
+    groups_changed = _migrate_groups(workspace)
     attr_cmds = workspace.setdefault("attributeCommands", [])
     actions = workspace.get("actions") or []
     set_actions = [a for a in actions if is_set_action(a)]
     if not set_actions:
-        return False
+        return groups_changed
 
     stamp = int(time.time() * 1000)
     for a_idx, action in enumerate(set_actions):
@@ -325,6 +407,7 @@ class PhraseEntry:
     entity_ids: list[str] = field(default_factory=list)
     option_value: str | None = None
     option_label: str = ""
+    group_action: str = ""
 
 
 class LexiconEngine:
@@ -638,8 +721,10 @@ class LexiconEngine:
             entity_ids = list(dict.fromkeys(raw_ids))
             if not entity_ids:
                 continue
-            service = str(grp.get("service") or "light.turn_off").strip()
-            dom = "switch" if service.startswith("switch.") else "light"
+            action = group_action(grp)
+            domains = list(dict.fromkeys(eid.split(".", 1)[0] for eid in entity_ids))
+            service = "+".join(domains) + "." + action
+            dom = domains[0] if len(domains) == 1 else "group"
             grp_id = str(grp.get("id") or "grp")
             grp_phrases = [
                 str(p).strip() for p in (grp.get("phrases") or []) if str(p).strip()
@@ -677,6 +762,7 @@ class LexiconEngine:
                     intent_type="service",
                     requires_number=False,
                     entity_ids=entity_ids,
+                    group_action=action,
                 )
                 phrases.append(entry)
 
@@ -724,6 +810,7 @@ class LexiconEngine:
                     "service_data_template": item.service_data_template,
                     "option_value": item.option_value,
                     "action_id": item.action_id,
+                    "group_action": item.group_action,
                     "commands": [],
                 },
             )
@@ -746,6 +833,11 @@ class LexiconEngine:
                 r"[^a-z0-9]+", "_", f"lexi_assist_{grp['entity_id']}_{suffix}".lower()
             ).strip("_")
             alias = f"LexiAssist: {grp['entity_id']} ({'Passive Reply' if grp['intent_type'] == 'query' else grp['service']})"
+            if grp.get("group_action"):
+                raw_id = re.sub(
+                    r"[^a-z0-9]+", "_", f"lexi_assist_group_{grp['action_id']}".lower()
+                ).strip("_")
+                alias = f"LexiAssist group: {grp['friendly']} ({grp['group_action']})"
             if grp.get("option_value"):
                 alias += f" = {grp['option_value']}"
             alias = alias.replace('"', '\\"')
@@ -766,6 +858,19 @@ class LexiconEngine:
                     .replace("{state}", f"{{{{ states('{grp['entity_id']}') }}}}")
                     .replace('"', '\\"')
                 )
+                lines.append(f'    - set_conversation_response: "{reply}"')
+            elif grp.get("group_action"):
+                for call in group_service_calls(grp["group_action"], grp["entity_ids"]):
+                    lines.append(f"    - action: {call['domain']}.{call['service']}")
+                    lines.append("      target:")
+                    ids = call["target"]["entity_id"]
+                    if isinstance(ids, list):
+                        lines.append("        entity_id:")
+                        for eid in ids:
+                            lines.append(f"          - {eid}")
+                    else:
+                        lines.append(f"        entity_id: {ids}")
+                reply = grp["response_template"].replace('"', '\\"')
                 lines.append(f'    - set_conversation_response: "{reply}"')
             else:
                 lines.append(f"    - action: {grp['service']}")
@@ -796,11 +901,25 @@ class LexiconEngine:
             lines.append("")
         return "\n".join(lines)
 
+    def _build_service_calls(
+        self, entry: PhraseEntry, number_val: float | int | None
+    ) -> list[dict[str, Any]]:
+        """All service calls of a match: one per domain for group commands, else one."""
+        if entry.intent_type == "query":
+            return []
+        if entry.group_action:
+            return group_service_calls(entry.group_action, entry.entity_ids)
+        payload = self._build_service_payload(entry, number_val)
+        return [payload] if payload else []
+
     def _build_service_payload(
         self, entry: PhraseEntry, number_val: float | int | None
     ) -> dict[str, Any] | None:
         if entry.intent_type == "query":
             return None
+        if entry.group_action:
+            calls = group_service_calls(entry.group_action, entry.entity_ids)
+            return calls[0] if calls else None
         svc_domain, svc_name = (
             entry.service.split(".", 1)
             if "." in entry.service
@@ -878,10 +997,23 @@ class LexiconEngine:
             best_score = 0.0
             best_entry: PhraseEntry | None = None
             q_len = len(query)
+            max_diff = max(6, int(q_len * 0.35))
+            # The query is the cached second sequence; real_quick_ratio() and quick_ratio()
+            # are cheap upper bounds of ratio(), so keys that cannot beat the threshold or
+            # the best score so far are skipped without the expensive comparison.
+            matcher = SequenceMatcher(None, autojunk=False)
+            matcher.set_seq2(query)
             for key, entry in pool.items():
-                if abs(len(key) - q_len) > max(6, int(q_len * 0.35)):
+                if abs(len(key) - q_len) > max_diff:
                     continue
-                score = SequenceMatcher(None, query, key).ratio()
+                matcher.set_seq1(key)
+                bound = matcher.real_quick_ratio()
+                if bound < fuzzy_threshold or bound <= best_score:
+                    continue
+                bound = matcher.quick_ratio()
+                if bound < fuzzy_threshold or bound <= best_score:
+                    continue
+                score = matcher.ratio()
                 if score > best_score:
                     best_score = score
                     best_entry = entry
@@ -928,5 +1060,6 @@ class LexiconEngine:
                 "option_label": entry.option_label,
             },
             "service_call": self._build_service_payload(entry, number_val),
+            "service_calls": self._build_service_calls(entry, number_val),
             "latency_ms": round((time.perf_counter() - t0) * 1000, 3),
         }
