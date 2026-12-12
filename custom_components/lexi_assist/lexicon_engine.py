@@ -408,6 +408,40 @@ class PhraseEntry:
     option_value: str | None = None
     option_label: str = ""
     group_action: str = ""
+    source: str = "entity"  # entity | group | attribute
+    created_at: int = 0
+
+
+def _record_time(rec: dict[str, Any]) -> int:
+    """createdAt of a workspace record (ms), or the timestamp in an "ent-<ms>" style id."""
+    value = rec.get("createdAt")
+    if isinstance(value, (int, float)) and value > 0:
+        return int(value)
+    m = re.search(r"-(\d{10,})", str(rec.get("id") or ""))
+    return int(m.group(1)) if m else 0
+
+
+def _search_words(text: str) -> list[str]:
+    return [w for w in re.split(r"[\s._:/,()-]+", normalize_text(text, True)) if w]
+
+
+def _token_matches(token: str, words: list[str]) -> bool:
+    """Substring of a word, or the same stem (shared start of 4+ letters, e.g. natasi ~ natasha)."""
+    for word in words:
+        if token in word:
+            return True
+        if len(token) >= 4 and len(word) >= 4:
+            n = 0
+            for a, b in zip(token, word):
+                if a != b:
+                    break
+                n += 1
+            if n >= 4 and n >= len(token) - 2:
+                return True
+    return False
+
+
+COMBINATION_SORTS = ("phrase_asc", "phrase_desc", "entity", "action", "type", "newest", "oldest")
 
 
 class LexiconEngine:
@@ -520,6 +554,8 @@ class LexiconEngine:
                 entity_ids=[entity["entityId"]],
                 option_value=opt_value,
                 option_label=option[1] if option else "",
+                source=entity.get("_source", "entity"),
+                created_at=_record_time(entity),
             )
             phrases.append(entry)
 
@@ -689,6 +725,8 @@ class LexiconEngine:
                 "mode": "active",
                 "spokenLabel": spoken,
                 "friendlyName": spoken,
+                "_source": "attribute",
+                "createdAt": _record_time(cmd),
             }
             cmd_phrases = [
                 str(p).strip() for p in (cmd.get("phrases") or []) if str(p).strip()
@@ -763,6 +801,8 @@ class LexiconEngine:
                     requires_number=False,
                     entity_ids=entity_ids,
                     group_action=action,
+                    source="group",
+                    created_at=_record_time(grp),
                 )
                 phrases.append(entry)
 
@@ -784,6 +824,74 @@ class LexiconEngine:
         self.phrase_count = len(phrases)
         self.collisions = [{"key": k, "targets": v} for k, v in collision_buckets.items()]
         self.build_time_ms = round((time.perf_counter() - t0) * 1000, 2)
+
+    def list_combinations(
+        self,
+        query: str = "",
+        sort: str = "phrase_asc",
+        source: str = "all",
+        only_collisions: bool = False,
+        limit: int = 500,
+    ) -> dict[str, Any]:
+        """Filtered, sorted page of compiled phrases for the Combinations section."""
+        collision_keys = {c["key"] for c in self.collisions}
+        tokens = _search_words(query)
+        items: list[PhraseEntry] = []
+        for p in self.phrases:
+            if source != "all" and p.source != source:
+                continue
+            if only_collisions and p.key not in collision_keys:
+                continue
+            if tokens:
+                words = _search_words(
+                    " ".join(
+                        (p.phrase, p.entity_id, p.service, p.response_template, p.option_value or "", p.option_label)
+                    )
+                )
+                if not all(_token_matches(t, words) for t in tokens):
+                    continue
+            items.append(p)
+
+        def kind(p: PhraseEntry) -> str:
+            if p.intent_type == "query":
+                return "3-query"
+            if p.requires_number:
+                return "1-number"
+            return "2-option" if p.option_value else "0-exact"
+
+        sort_keys = {
+            "phrase_asc": lambda p: p.key,
+            "phrase_desc": lambda p: p.key,
+            "entity": lambda p: (p.entity_id, p.key),
+            "action": lambda p: (p.service, p.key),
+            "type": lambda p: (kind(p), p.key),
+            "newest": lambda p: (-p.created_at, p.key),
+            "oldest": lambda p: (p.created_at, p.key),
+        }
+        items.sort(key=sort_keys.get(sort, sort_keys["phrase_asc"]), reverse=sort == "phrase_desc")
+        limit = max(1, min(int(limit), 5000))
+        return {
+            "total": self.phrase_count,
+            "matched": len(items),
+            "phrases": [
+                {
+                    "phrase": p.phrase,
+                    "key": p.key,
+                    "entity_id": p.entity_id,
+                    "service": "Passive Reply" if p.intent_type == "query" else p.service,
+                    "response": p.response_template.replace("{spoken_label}", p.spoken_label).replace(
+                        "{option}", p.option_label
+                    ),
+                    "option": p.option_value,
+                    "source": p.source,
+                    "type": kind(p)[2:],
+                    "created_at": p.created_at,
+                    "collision": p.key in collision_keys,
+                }
+                for p in items[:limit]
+            ],
+            "collisions": self.collisions[:50],
+        }
 
     def render_automations_yaml(self) -> str:
         """Render native Home Assistant trigger:conversation automations YAML."""

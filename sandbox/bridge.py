@@ -68,25 +68,15 @@ def handle(msg_json, ctx_json):
         e.rebuild(ws)
         res = {"workspace": ws, "stats": _stats(e), "_persist": ws}
     elif t == "lexi_assist/get_combinations":
-        limit = max(1, min(int(msg.get("limit", 250)), 2000))
-        res = {
-            "total": e.phrase_count,
-            "phrases": [
-                {
-                    "phrase": p.phrase,
-                    "key": p.key,
-                    "entity_id": p.entity_id,
-                    "service": "Passive Reply" if p.intent_type == "query" else p.service,
-                    "response": p.response_template.replace("{spoken_label}", p.spoken_label).replace(
-                        "{option}", p.option_label
-                    ),
-                    "option": p.option_value,
-                }
-                for p in e.phrases[:limit]
-            ],
-            "automations_yaml": e.render_automations_yaml(),
-            "collisions": e.collisions[:50],
-        }
+        res = e.list_combinations(
+            query=msg.get("query", ""),
+            sort=msg.get("sort", "phrase_asc"),
+            source=msg.get("source", "all"),
+            only_collisions=bool(msg.get("only_collisions")),
+            limit=int(msg.get("limit", 500)),
+        )
+        if msg.get("include_yaml", True):
+            res["automations_yaml"] = e.render_automations_yaml()
     elif t == "lexi_assist/test_phrase":
         res = e.match(msg["text"])
         if res.get("matched"):
