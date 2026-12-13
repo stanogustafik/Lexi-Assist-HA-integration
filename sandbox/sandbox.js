@@ -314,7 +314,7 @@ $("#reset").addEventListener("click", () => {
 });
 $("#confirm-no").addEventListener("click", () => { $("#confirm").hidden = true; });
 $("#confirm-yes").addEventListener("click", () => {
-  store.del(WS_KEY); store.del(ST_KEY); location.reload();
+  store.del(WS_KEY); store.del(WS_KEY_V1); store.del(ST_KEY); location.reload();
 });
 $("#ui-lang").addEventListener("change", (e) => { uiLang = e.target.value; refresh(); });
 const voiceSel = $("#voice-lang");
