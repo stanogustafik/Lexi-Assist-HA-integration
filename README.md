@@ -25,6 +25,27 @@ Home Assistant's built-in voice assistant works well in English, where nouns rar
 
 ---
 
+## How Much Time and Money It Saves
+
+In **hybrid mode** LexiAssist answers the everyday commands it knows, and only the rest goes to your AI agent. Every command answered locally saves the AI's thinking time and the tokens of one request. Home Assistant sends the AI its instructions, tools and the list of exposed entities with **every** request, so even *"turn on the lamp"* costs thousands of tokens.
+
+| Household | Commands per day | Time saved per day | Time saved per month | Tokens saved per day | Tokens saved per month | AI cost saved per month* |
+|---|---|---|---|---|---|---|
+| Small (flat, ~30 entities) | 15 | ~45 s | ~23 min | ~75,000 | ~2.3 M | ~$0.20–3.40 |
+| Medium (house, ~100 entities) | 40 | ~2 min | ~1 h | ~200,000 | ~6 M | ~$0.60–9 |
+| Large (smart house, 200+ entities) | 100 | ~5 min | ~2.5 h | ~500,000 | ~15 M | ~$1.50–22.50 |
+
+**These are estimates, not measurements.** Assumptions:
+
+- the commands in the table are ones LexiAssist knows (the rest still goes to the AI);
+- an AI agent takes about **3 s** to answer; LexiAssist under 1 ms (speech-to-text and text-to-speech take the same time either way);
+- one AI request uses about **5,000 input tokens** — what Home Assistant users report with roughly 100 exposed entities; fewer entities mean fewer tokens, more entities many more;
+- *cost: **$0.10–1.50 per million input tokens**, the usual range of the small and mid-size cloud models in 2026 (output tokens left out). Prices change; check your provider. With a local model (Ollama, llama.cpp) you save GPU time and electricity instead of money.
+
+Beyond the numbers: local commands keep working when the internet or the AI service is down, and nothing you say at home leaves your house.
+
+---
+
 ## What LexiAssist Does
 
 - **Domain Command Aliases:** Assign your own spoken verbs to any Home Assistant domain service — for example:
@@ -86,7 +107,7 @@ If a spoken sentence is **not** in your home lexicon (for example, *"What is the
 LexiAssist declares `MATCH_ALL` language support and full Unicode normalization, meaning it works in **any language** supported by your Whisper/STT and Piper/TTS setup:
 
 - **Auto-Detected Setup:** When adding the integration, LexiAssist automatically inspects your preferred Home Assistant **Assist Pipeline (STT/TTS language)** (falling back to HA's system language) and pre-selects the matching language pack as the default.
-- **Bundled Starter Packs:** Includes ready-to-edit starter command packs for **Slovak, Czech, Polish, German, Hungarian, Croatian, and English**, plus a **Custom / Empty Starter** for any other language.
+- **Bundled Starter Packs:** Includes ready-to-edit starter command packs for **Slovak, Czech, Polish, German, Hungarian, Croatian, Dutch, Italian, French and English**, plus a **Custom / Empty Starter** for any other language. Each pack has the everyday verbs (lights, switches, locks, covers, sensor questions), filler words including articles (*de, het, een* · *il, la, l’* · *le, la, les, l’*) and voice replies.
 - **Easy Community Contributions:** All starter packs live in `custom_components/lexi_assist/language_presets.json` — adding a new language requires only adding a JSON entry.
 
 ---
@@ -187,6 +208,8 @@ Click **+ New Entity**: a new item marked **new** appears in the list and the ed
 | Passive Trigger Phrases | teplota v spálni, aká je teplota v spálni | teplota v ložnici, jaká je teplota v ložnici | temperatura w sypialni, jaka jest temperatura w sypialni | Temperatur im Schlafzimmer, wie warm ist es im Schlafzimmer | bedroom temperature, how warm is the bedroom |
 | Voice Assist Response | V spálni je {state} stupňov. | V ložnici je {state} stupňů. | W sypialni jest {state} stopni. | Im Schlafzimmer sind es {state} Grad. | The bedroom is at {state} degrees. |
 
+LexiAssist also puts the question verbs from **Commands** in front of each phrase (*aká je teplota v spálni*). A phrase that is already a question (it starts with a question word such as *aká*, or contains *aká je*) gets none, so *aká je aká je teplota* is never created. If all your phrases are whole questions, untick **Also ask with the query verbs from Commands**.
+
 Other tools in this section: **Find** (entity ID, name or alias), **Sort**, the mode filter, and **Duplicate** — copy an entity with all its settings, then pick another HA entity in *Entity ID* and adjust the aliases. Saving an unchanged copy shows a duplicate warning.
 
 ### Group Commands
@@ -254,11 +277,12 @@ Verbs are imperatives and do not change with the entity; the entity aliases carr
 
 ### Combinations
 
-Read-only overview of every phrase LexiAssist generated (phrase → entity → action → type → reply) and the generated `lexi_assist_automations.yaml` with a **Copy YAML** button. Use it to check that the word form you say is in the list.
+Overview of every phrase LexiAssist generated (phrase → entity → action → type → reply) and the generated `lexi_assist_automations.yaml` with a **Copy YAML** button. Use it to check that the word form you say is in the list.
 
 - **Search** looks in the phrase, entity, action and reply (words in any order, without diacritics).
 - **Source** filter: all, entities, group commands or attribute commands. **Only collisions** shows phrases that point to more than one target — rename one of them. Clicking **Index Collisions** at the top opens this filter directly.
 - **Sort** by phrase A–Z / Z–A, entity, action / domain, match type, or newest / oldest (by when the entity or command was created).
+- **Switch off** next to a phrase marks it as nonsensical (for example a wrong word order or *aký je teplota*). After **Save & Rebuild** LexiAssist no longer recognizes it and leaves it out of the YAML. **Switched off (N)** lists these phrases; **Restore** brings one back.
 - The line under the toolbar shows how many phrases are shown out of how many match and the total; the table header stays in place while you scroll.
 
 ### Live Voice Tester
@@ -339,7 +363,7 @@ LexiAssist bundles transparent PNG brand icons in `custom_components/lexi_assist
 ## Package Summary
 
 - **Export Mode:** Clean Final HACS Release (zero preloaded entities, auto-detected multi-language setup)
-- **Bundled Starter Languages:** Slovak (`sk`), Czech (`cs`), Polish (`pl`), German (`de`), Hungarian (`hu`), Croatian (`hr`), English (`en`), plus Custom (`custom`)
+- **Bundled Starter Languages:** Slovak (`sk`), Czech (`cs`), Polish (`pl`), German (`de`), Hungarian (`hu`), Croatian (`hr`), Dutch (`nl`), Italian (`it`), French (`fr`), English (`en`), plus Custom (`custom`)
 - **Preloaded Command Groups:** 10
 - **Preloaded Entities:** 0
 - **Pre-compiled Combinations:** Compiled on save (a few ms for a typical home) as soon as you add entities in HA

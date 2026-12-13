@@ -27,6 +27,27 @@ L’assistente vocale integrato di Home Assistant funziona bene in inglese, dove
 
 ---
 
+## Quanto tempo e denaro fa risparmiare
+
+In **modalità ibrida** LexiAssist gestisce i comandi quotidiani che conosce; all’agente IA arriva solo il resto. Ogni comando gestito in locale fa risparmiare il tempo di ragionamento dell’IA e i token di una richiesta. Home Assistant invia all’IA a **ogni** richiesta istruzioni, strumenti e l’elenco delle entità esposte, quindi anche *“accendi la lampada”* costa migliaia di token.
+
+| Abitazione | Comandi al giorno | Tempo risparmiato al giorno | Tempo risparmiato al mese | Token risparmiati al giorno | Token risparmiati al mese | Costo IA risparmiato al mese* |
+|---|---|---|---|---|---|---|
+| Piccola (appartamento, ~30 entità) | 15 | ~45 s | ~23 min | ~75.000 | ~2,3 mln | ~0,20–3,40 $ |
+| Media (casa, ~100 entità) | 40 | ~2 min | ~1 h | ~200.000 | ~6 mln | ~0,60–9 $ |
+| Grande (casa smart, 200+ entità) | 100 | ~5 min | ~2,5 h | ~500.000 | ~15 mln | ~1,50–22,50 $ |
+
+**Sono stime, non misurazioni.** Ipotesi:
+
+- i comandi della tabella sono quelli che LexiAssist conosce (gli altri vanno comunque all’IA);
+- un agente IA impiega circa **3 s** a rispondere, LexiAssist meno di 1 ms (riconoscimento vocale e sintesi vocale richiedono lo stesso tempo in entrambi i casi);
+- una richiesta all’IA conta circa **5.000 token di input** — quanto riportano gli utenti di Home Assistant con circa 100 entità esposte; meno entità significano meno token, più entità molti di più;
+- *costo: **0,10–1,50 $ per milione di token di input**, la fascia comune dei modelli cloud piccoli e medi nel 2026 (token di output esclusi). I prezzi cambiano: verifica con il tuo fornitore. Con un modello locale (Ollama, llama.cpp) risparmi tempo GPU ed elettricità invece di denaro.
+
+Oltre ai numeri: i comandi locali funzionano anche quando cade internet o il servizio IA, e nulla di ciò che dici in casa esce di casa.
+
+---
+
 ## Cosa fa LexiAssist
 
 - **Alias dei comandi per dominio:** verbi pronunciati propri per qualsiasi servizio di Home Assistant, ad esempio:
@@ -88,7 +109,7 @@ Se una frase **non** è nel tuo lessico (es. *„Quanto dista la Luna?”*), Lex
 LexiAssist dichiara il supporto `MATCH_ALL` e la normalizzazione Unicode completa, quindi funziona in **qualsiasi lingua** gestita dal tuo Whisper/STT e Piper/TTS:
 
 - **Scelta automatica della lingua:** quando aggiungi l’integrazione, LexiAssist controlla la lingua della tua **pipeline Assist (STT/TTS)** (altrimenti la lingua di sistema di HA) e preseleziona il pacchetto linguistico adatto.
-- **Pacchetti iniziali inclusi:** **slovacco, ceco, polacco, tedesco, ungherese, croato e inglese**, più **Personalizzato / vuoto** per qualsiasi altra lingua — anche l’italiano. Parti da *Custom / Empty Starter* e inserisci tu verbi e parole riempitive (*il, lo, la, l’, per favore*).
+- **Pacchetti iniziali inclusi:** **slovacco, ceco, polacco, tedesco, ungherese, croato, olandese, italiano, francese e inglese**, più **Personalizzato / vuoto** per qualsiasi altra lingua. Ogni pacchetto contiene i verbi di tutti i giorni (luci, interruttori, serrature, tapparelle, domande sui sensori), parole riempitive inclusi gli articoli (*de, het, een* · *il, la, l’* · *le, la, les, l’*) e risposte vocali.
 - **Contributi semplici:** tutti i pacchetti sono in `custom_components/lexi_assist/language_presets.json` — una nuova lingua è solo una nuova voce JSON.
 
 ---
@@ -189,6 +210,8 @@ Clicca **+ Nuova entità**: nell’elenco compare un nuovo elemento segnato **nu
 | Frasi di attivazione | temperatura in camera, quanti gradi ci sono in camera | teplota v spálni, aká je teplota v spálni | teplota v ložnici, jaká je teplota v ložnici | temperatura w sypialni, jaka jest temperatura w sypialni | Temperatur im Schlafzimmer, wie warm ist es im Schlafzimmer | bedroom temperature, how warm is the bedroom |
 | Risposta vocale | In camera ci sono {state} gradi. | V spálni je {state} stupňov. | V ložnici je {state} stupňů. | W sypialni jest {state} stopni. | Im Schlafzimmer sind es {state} Grad. | The bedroom is at {state} degrees. |
 
+LexiAssist mette davanti a ogni frase anche le domande di **Comandi** (*qual è la temperatura in camera*). Una frase che è già una domanda (inizia con una parola interrogativa come *qual* o contiene *qual è*) non ne riceve nessuna, quindi *qual è qual è la temperatura* non viene mai creata. Se tutte le tue frasi sono domande complete, togli la spunta da **Chiedi anche con le domande di Comandi**.
+
 Altri strumenti di questa sezione: ricerca (*Cerca entità o alias*), **Ordina per**, il filtro della modalità e **Duplica** — copia un’entità con tutte le impostazioni; nella copia scegli poi un’altra entità in *Entity ID* e adatta gli alias. Salvare una copia invariata mostra un avviso di duplicato.
 
 ### Comandi di gruppo
@@ -260,6 +283,7 @@ Panoramica di tutte le frasi generate da LexiAssist (frase → entità → azion
 
 - **Ricerca** in frase, entità, azione e risposta (parole in qualsiasi ordine, senza accenti).
 - Filtro per **fonte**: tutto, entità, comandi di gruppo o comandi attributo. **Solo collisioni** mostra le frasi che portano a più di una destinazione — rinominane una. Un clic su **Collisioni nell'indice** in alto apre direttamente questo filtro.
+- **Disattiva** accanto a una frase la segna come senza senso (ad es. un ordine delle parole sbagliato). Dopo **Salva e ricostruisci** LexiAssist non la riconosce più e la esclude dallo YAML. **Disattivate (N)** mostra queste frasi; **Ripristina** ne riporta indietro una.
 - **Ordina per** frase A–Z / Z–A, entità, azione / dominio, tipo di corrispondenza o più recenti / più vecchie (in base a quando l’entità o il comando sono stati creati).
 - La riga sotto la barra mostra quante frasi sono visualizzate su quante corrispondenze e sul totale; l’intestazione della tabella resta ferma durante lo scorrimento.
 
@@ -340,7 +364,7 @@ LexiAssist include icone PNG trasparenti in `custom_components/lexi_assist/brand
 ## Riepilogo del pacchetto
 
 - **Modalità:** release HACS pulita (nessuna entità precaricata, scelta automatica della lingua)
-- **Lingue iniziali:** slovacco (`sk`), ceco (`cs`), polacco (`pl`), tedesco (`de`), ungherese (`hu`), croato (`hr`), inglese (`en`) e Personalizzato (`custom`)
+- **Lingue iniziali:** slovacco (`sk`), ceco (`cs`), polacco (`pl`), tedesco (`de`), ungherese (`hu`), croato (`hr`), olandese (`nl`), italiano (`it`), francese (`fr`), inglese (`en`) e Personalizzato (`custom`)
 - **Gruppi di comandi preimpostati:** 10
 - **Entità precaricate:** 0
 - **Combinazioni:** compilate al salvataggio (pochi ms in una casa normale), appena aggiungi le entità

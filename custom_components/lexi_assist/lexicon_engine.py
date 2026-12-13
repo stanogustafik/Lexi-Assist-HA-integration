@@ -441,6 +441,19 @@ def _token_matches(token: str, words: list[str]) -> bool:
     return False
 
 
+def blocked_phrase_keys(workspace: dict[str, Any], fold: bool) -> set[tuple[str, str]]:
+    """(normalized phrase, entity id) pairs from workspace["blockedPhrases"]."""
+    out: set[tuple[str, str]] = set()
+    for item in workspace.get("blockedPhrases") or []:
+        if not isinstance(item, dict):
+            continue
+        key = normalize_text(str(item.get("key") or item.get("phrase") or ""), fold)
+        eid = str(item.get("entityId") or "").strip()
+        if key and eid:
+            out.add((key, eid))
+    return out
+
+
 COMBINATION_SORTS = ("phrase_asc", "phrase_desc", "entity", "action", "type", "newest", "oldest")
 
 
@@ -453,6 +466,7 @@ class LexiconEngine:
         self.exact_map: dict[str, PhraseEntry] = {}
         self.number_map: dict[str, PhraseEntry] = {}
         self.collisions: list[dict[str, Any]] = []
+        self.blocked: list[PhraseEntry] = []
         self.phrase_count: int = 0
         self.build_time_ms: float = 0.0
         self.rebuild(workspace)
@@ -485,6 +499,9 @@ class LexiconEngine:
         number_map: dict[str, PhraseEntry] = {}
         collision_buckets: dict[str, list[dict[str, str]]] = {}
         seen_tokens: set[str] = set()
+        # Phrases the user marked as nonsensical in Combinations: (normalized key, entity id).
+        blocked_keys = blocked_phrase_keys(workspace, fold)
+        blocked: list[PhraseEntry] = []
 
         def register(
             raw_phrase: str,
@@ -557,6 +574,9 @@ class LexiconEngine:
                 source=entity.get("_source", "entity"),
                 created_at=_record_time(entity),
             )
+            if (key, entry.entity_id) in blocked_keys:
+                blocked.append(entry)
+                return
             phrases.append(entry)
 
             target = number_map if req_num else exact_map
@@ -590,6 +610,32 @@ class LexiconEngine:
             domain = entity.get("domain", "custom")
             is_direct = entity.get("mode") == "direct"
             is_passive = entity.get("mode") == "passive"
+            # Passive entity: its own phrases are often whole questions already
+            # ("aká je teplota vonku"), so query verbs are not put in front of those.
+            q_verbs: set[str] = set()
+            q_heads: set[str] = set()
+            if is_passive:
+                if entity.get("queryPrefixes", True) is False:
+                    q_verbs = {"*"}
+                else:
+                    for qa in actions:
+                        if qa.get("intentType") == "query" and domain in qa.get("domains", []):
+                            for v in qa.get("phrases", []):
+                                nv = normalize_text(v, fold)
+                                if nv:
+                                    q_verbs.add(nv)
+                                    q_heads.add(nv.split(" ", 1)[0])
+
+            def is_question(form: str) -> bool:
+                if "*" in q_verbs:
+                    return True
+                nf = normalize_text(form, fold)
+                if not nf:
+                    return False
+                if nf.split(" ", 1)[0] in q_heads:
+                    return True
+                padded = f" {nf} "
+                return any(f" {v} " in padded for v in q_verbs)
 
             if is_direct:
                 for standalone in standalone_forms:
@@ -648,19 +694,25 @@ class LexiconEngine:
                                         )
                     continue
 
+                if is_passive and q_verbs:
+                    p_standalone = [f for f in standalone_forms if not is_question(f)]
+                    p_nouns = [f for f in noun_forms if not is_question(f)]
+                else:
+                    p_standalone, p_nouns = standalone_forms, noun_forms
+
                 for verb in action.get("phrases", []):
                     clean_verb = verb.strip()
                     if not clean_verb:
                         continue
 
-                    for standalone in standalone_forms:
+                    for standalone in p_standalone:
                         if "{action} {entity}" in word_orders:
                             register(f"{clean_verb} {standalone}", action, entity)
                         if not is_passive and "{entity} {action}" in word_orders:
                             register(f"{standalone} {clean_verb}", action, entity)
 
-                    if area_forms and noun_forms:
-                        for noun in noun_forms:
+                    if area_forms and p_nouns:
+                        for noun in p_nouns:
                             for area_form in area_forms:
                                 if "{action} {entity} {area}" in word_orders:
                                     register(
@@ -674,8 +726,8 @@ class LexiconEngine:
                                     register(
                                         f"{area_form} {clean_verb} {noun}", action, entity
                                     )
-                    elif not area_forms and noun_forms:
-                        for noun in noun_forms:
+                    elif not area_forms and p_nouns:
+                        for noun in p_nouns:
                             if "{action} {entity}" in word_orders:
                                 register(f"{clean_verb} {noun}", action, entity)
                             if not is_passive and "{entity} {action}" in word_orders:
@@ -804,6 +856,9 @@ class LexiconEngine:
                     source="group",
                     created_at=_record_time(grp),
                 )
+                if (key, joined_ids) in blocked_keys:
+                    blocked.append(entry)
+                    continue
                 phrases.append(entry)
 
                 existing = exact_map.get(key)
@@ -819,6 +874,7 @@ class LexiconEngine:
                         bucket.append(collision_item)
 
         self.phrases = phrases
+        self.blocked = blocked
         self.exact_map = exact_map
         self.number_map = number_map
         self.phrase_count = len(phrases)
@@ -832,12 +888,16 @@ class LexiconEngine:
         source: str = "all",
         only_collisions: bool = False,
         limit: int = 500,
+        only_blocked: bool = False,
     ) -> dict[str, Any]:
-        """Filtered, sorted page of compiled phrases for the Combinations section."""
+        """Filtered, sorted page of compiled phrases for the Combinations section.
+
+        only_blocked lists the phrases the user switched off instead of the live ones.
+        """
         collision_keys = {c["key"] for c in self.collisions}
         tokens = _search_words(query)
         items: list[PhraseEntry] = []
-        for p in self.phrases:
+        for p in self.blocked if only_blocked else self.phrases:
             if source != "all" and p.source != source:
                 continue
             if only_collisions and p.key not in collision_keys:
@@ -872,6 +932,7 @@ class LexiconEngine:
         limit = max(1, min(int(limit), 5000))
         return {
             "total": self.phrase_count,
+            "blocked_count": len(self.blocked),
             "matched": len(items),
             "phrases": [
                 {
@@ -886,7 +947,8 @@ class LexiconEngine:
                     "source": p.source,
                     "type": kind(p)[2:],
                     "created_at": p.created_at,
-                    "collision": p.key in collision_keys,
+                    "collision": p.key in collision_keys and not only_blocked,
+                    "blocked": only_blocked,
                 }
                 for p in items[:limit]
             ],
