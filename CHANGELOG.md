@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.4.0b3 (beta)
+
+### New
+- **Entities renamed in Home Assistant are followed automatically.** When you change an entity ID in Home Assistant (Settings → Entities), LexiAssist updates it in every dictionary: entities, group command targets, attribute commands and switched-off phrases. A green note lists what was changed until you click **OK**. If the new ID is already in a dictionary, the existing item keeps its settings and gets the phrases of the renamed one. A panel left open with unsaved changes cannot bring the old ID back: saving applies the renames that happened meanwhile.
+- **Entities that no longer exist are reported.** An entity used in a dictionary that Home Assistant no longer knows (deleted device, removed integration) shows an orange note in the panel, a **missing in HA** badge in the entity list and an issue in **Settings → Repairs**. **Resolve…** lists each one with where it is used and offers **Replace** (with another entity: phrases, aliases and replies stay), **Remove** (from all dictionaries) or **Ignore** (e.g. a device that comes back later; can be undone).
+- The check runs after Home Assistant has started (no false alarms while integrations are still loading), after entities are added or removed, and while the panel is open.
+- Sandbox: each simulated device has ✎ (rename) and 🗑 (remove) to try this out.
+
+### Changes
+- The panel shows its version next to the title.
+
 ## 1.4.0b2 (beta)
 
 Same as 1.4.0b1 plus the fixes and improvements of the stable **1.3.6** (below):

@@ -51,6 +51,89 @@ def ensure_workspace(ws: dict[str, Any]) -> dict[str, Any]:
     return ws
 
 
+# ---------- entity references (1.4.0b3) ----------
+RENAME_LOG_LIMIT = 100
+
+
+def norm_entity_id(eid: Any) -> str:
+    return str(eid or "").strip().lower()
+
+
+def _merge_forms(target: dict[str, Any], src: dict[str, Any]) -> None:
+    for key in ("standaloneForms", "forms"):
+        have = {str(x).strip().lower() for x in target.get(key) or []}
+        for f in src.get(key) or []:
+            if str(f).strip().lower() not in have:
+                target.setdefault(key, []).append(f)
+                have.add(str(f).strip().lower())
+
+
+def rename_in_workspace(ws: dict[str, Any], old: str, new: str) -> bool:
+    """Point every reference of entity `old` at `new`. An entity item that already exists for `new`
+    keeps its settings and gets the phrases of the renamed one."""
+    old, new = norm_entity_id(old), norm_entity_id(new)
+    if not old or not new or old == new:
+        return False
+    changed = False
+    ents = ws.get("entities") or []
+    target = next((e for e in ents if norm_entity_id(e.get("entityId")) == new), None)
+    keep: list[dict[str, Any]] = []
+    for e in ents:
+        if norm_entity_id(e.get("entityId")) == old:
+            changed = True
+            if target is not None:
+                _merge_forms(target, e)
+                continue
+            e["entityId"] = new
+            e["domain"] = new.split(".")[0]
+        keep.append(e)
+    ws["entities"] = keep
+    for g in ws.get("groupCommands") or []:
+        ids = [norm_entity_id(x) for x in g.get("entityIds") or []]
+        if old in ids:
+            out: list[str] = []
+            for x in ids:
+                x = new if x == old else x
+                if x not in out:
+                    out.append(x)
+            g["entityIds"] = out
+            changed = True
+    for c in ws.get("attributeCommands") or []:
+        if norm_entity_id(c.get("entityId")) == old:
+            c["entityId"] = new
+            changed = True
+    for b in ws.get("blockedPhrases") or []:
+        if isinstance(b, dict) and norm_entity_id(b.get("entityId")) == old:
+            b["entityId"] = new
+            changed = True
+    return changed
+
+
+def remove_from_workspace(ws: dict[str, Any], eid: str) -> bool:
+    """Remove entity `eid` from entities, group targets, attribute commands and switched-off phrases."""
+    eid = norm_entity_id(eid)
+    before = (
+        len(ws.get("entities") or []),
+        sum(len(g.get("entityIds") or []) for g in ws.get("groupCommands") or []),
+        len(ws.get("attributeCommands") or []),
+        len(ws.get("blockedPhrases") or []),
+    )
+    ws["entities"] = [e for e in ws.get("entities") or [] if norm_entity_id(e.get("entityId")) != eid]
+    for g in ws.get("groupCommands") or []:
+        g["entityIds"] = [x for x in g.get("entityIds") or [] if norm_entity_id(x) != eid]
+    ws["attributeCommands"] = [c for c in ws.get("attributeCommands") or [] if norm_entity_id(c.get("entityId")) != eid]
+    ws["blockedPhrases"] = [
+        b for b in ws.get("blockedPhrases") or [] if not (isinstance(b, dict) and norm_entity_id(b.get("entityId")) == eid)
+    ]
+    after = (
+        len(ws["entities"]),
+        sum(len(g.get("entityIds") or []) for g in ws.get("groupCommands") or []),
+        len(ws["attributeCommands"]),
+        len(ws["blockedPhrases"]),
+    )
+    return before != after
+
+
 class DictionaryLibrary:
     """Holds every dictionary, its compiled engine (lazily) and the library metadata.
 
@@ -80,6 +163,10 @@ class DictionaryLibrary:
             self._meta_dirty = True
         meta.setdefault("version", LIBRARY_VERSION)
         meta.setdefault("ignoredLanguages", [])
+        meta.setdefault("ignoredMissing", [])
+        meta.setdefault("renameSeq", 0)
+        meta.setdefault("renameLog", [])
+        meta.setdefault("renameNoticeSeq", 0)
         meta.setdefault("shared", {})
         dicts = [d for d in meta.get("dictionaries", []) if isinstance(d, dict) and d.get("id") in self.workspaces]
         known = {d["id"] for d in dicts}
@@ -326,13 +413,21 @@ class DictionaryLibrary:
         self._dirty_ws.discard(did)
         self._touch()
 
-    def save(self, did: str | None, workspace: dict[str, Any]) -> LexiconEngine:
-        """Store the edited workspace of a dictionary and rebuild its engine."""
+    def save(self, did: str | None, workspace: dict[str, Any], rename_seq: int | None = None) -> LexiconEngine:
+        """Store the edited workspace of a dictionary and rebuild its engine.
+
+        rename_seq: the rename counter the panel loaded the workspace with; entity renames
+        recorded after it are applied, so a save from an older page does not bring back old ids.
+        """
         did = did or self.editing_id
         if did not in self.workspaces:
             raise KeyError(did)
         ws = ensure_workspace(workspace)
         migrate_workspace(ws)
+        if rename_seq is not None:
+            for item in self.meta.get("renameLog", []):
+                if item.get("seq", 0) > rename_seq:
+                    rename_in_workspace(ws, item.get("old"), item.get("new"))
         self.meta["shared"]["fallbackAgentId"] = ws["settings"].get("fallbackAgentId", "") or ""
         self.workspaces[did] = ws
         info = self.info(did)
@@ -368,6 +463,107 @@ class DictionaryLibrary:
             "activeLanguages": sorted(x for x in active_langs if x),
             "candidates": [d["id"] for d in self.meta_list() if d.get("language") == lang],
         }
+
+    # ---------- entity references (1.4.0b3) ----------
+    @property
+    def rename_seq(self) -> int:
+        return int(self.meta.get("renameSeq") or 0)
+
+    def references(self) -> dict[str, list[dict[str, Any]]]:
+        """entity_id -> where the dictionaries use it."""
+        out: dict[str, list[dict[str, Any]]] = {}
+
+        def add(eid: Any, did: str, kind: str, name: str, rid: Any) -> None:
+            eid = norm_entity_id(eid)
+            if "." not in eid:
+                return
+            out.setdefault(eid, []).append({"dictionaryId": did, "kind": kind, "name": name or "", "id": rid})
+
+        for d in self.meta_list():
+            ws = self.workspaces.get(d["id"])
+            if not ws:
+                continue
+            for e in ws.get("entities") or []:
+                add(e.get("entityId"), d["id"], "entity", e.get("friendlyName") or ", ".join((e.get("standaloneForms") or [])[:2]), e.get("id"))
+            for g in ws.get("groupCommands") or []:
+                for eid in g.get("entityIds") or []:
+                    add(eid, d["id"], "group", (g.get("phrases") or [g.get("name") or ""])[0], g.get("id"))
+            for c in ws.get("attributeCommands") or []:
+                add(c.get("entityId"), d["id"], "attribute", (c.get("phrases") or [""])[0], c.get("id"))
+        return out
+
+    def missing_entities(self, exists: Callable[[str], bool]) -> list[dict[str, Any]]:
+        """Entities the dictionaries use that Home Assistant does not know (ignored ones flagged)."""
+        ignored = set(self.meta.get("ignoredMissing", []))
+        names = {d["id"]: d.get("name", d["id"]) for d in self.meta_list()}
+        out = []
+        for eid, refs in sorted(self.references().items()):
+            if exists(eid):
+                continue
+            for r in refs:
+                r["dictionaryName"] = names.get(r["dictionaryId"], r["dictionaryId"])
+            out.append({"entityId": eid, "refs": refs, "ignored": eid in ignored})
+        return out
+
+    def _rebuilt(self, did: str) -> None:
+        self._touch(did)
+        eng = self.engines.get(did)
+        if eng is not None:
+            eng.rebuild(self.workspace(did))
+
+    def rename_entity(self, old: str, new: str, automatic: bool = False) -> list[str]:
+        """Rename an entity in every dictionary; returns the ids of the dictionaries changed."""
+        old, new = norm_entity_id(old), norm_entity_id(new)
+        if "." not in old or "." not in new or old == new:
+            raise ValueError("invalid entity id")
+        changed = [did for did, ws in self.workspaces.items() if rename_in_workspace(ws, old, new)]
+        for did in changed:
+            self._rebuilt(did)
+        ign = self.meta.setdefault("ignoredMissing", [])
+        if old in ign:
+            ign.remove(old)
+        # Logged even when nothing changed here: an open panel may still hold the old id.
+        seq = self.rename_seq + 1
+        self.meta["renameSeq"] = seq
+        log = self.meta.setdefault("renameLog", [])
+        log.append({"seq": seq, "old": old, "new": new, "at": int(time.time()), "automatic": automatic, "dictionaries": changed})
+        del log[:-RENAME_LOG_LIMIT]
+        self._touch()
+        return changed
+
+    def remove_entity(self, eid: str) -> list[str]:
+        eid = norm_entity_id(eid)
+        changed = [did for did, ws in self.workspaces.items() if remove_from_workspace(ws, eid)]
+        for did in changed:
+            self._rebuilt(did)
+        ign = self.meta.setdefault("ignoredMissing", [])
+        if eid in ign:
+            ign.remove(eid)
+        self._touch()
+        return changed
+
+    def ignore_missing(self, eid: str, ignore: bool = True) -> None:
+        eid = norm_entity_id(eid)
+        ign = self.meta.setdefault("ignoredMissing", [])
+        if ignore and eid not in ign:
+            ign.append(eid)
+        elif not ignore and eid in ign:
+            ign.remove(eid)
+        self._touch()
+
+    def rename_notices(self) -> list[dict[str, Any]]:
+        """Automatic renames the user has not acknowledged yet (only those that changed something)."""
+        seen = int(self.meta.get("renameNoticeSeq") or 0)
+        names = {d["id"]: d.get("name", d["id"]) for d in self.meta_list()}
+        return [
+            {**x, "dictionaryNames": [names.get(i, i) for i in x.get("dictionaries", [])]}
+            for x in self.meta.get("renameLog", [])
+            if x.get("automatic") and x.get("dictionaries") and x.get("seq", 0) > seen
+        ]
+
+    def dismiss_rename_notices(self) -> None:
+        self.meta["renameNoticeSeq"] = self.rename_seq
+        self._touch()
 
     def render_automations_yaml(self) -> str:
         """Automations of every active dictionary (ids prefixed outside the main one)."""

@@ -222,6 +222,9 @@ class LexiAssistPanel extends HTMLElement {
     this._grpEntitySearch = "";
     this._entQuery = "";
     this._entNotice = null; // {id, kind, eid, otherId} warning shown in the entity editor
+    this._entityIssues = { ready: false, missing: [], renamed: [] }; // entities gone from / renamed in HA (1.4.0b3)
+    this._renameSeq = null;
+    this._fixPick = {};
     this._listQ = { grp: "", attr: "", cmd: "" };
     this._listSort = { grp: "newest", attr: "newest", cmd: "default" };
     try {
@@ -316,6 +319,30 @@ class LexiAssistPanel extends HTMLElement {
     this._hass = hass;
     if (firstLoad) {
       this._loadWorkspace();
+    } else if (!this._entityCheckTimer) {
+      // Entities added, renamed or removed in Home Assistant: refresh the warnings (1.4.0b3).
+      this._entityCheckTimer = setTimeout(() => {
+        this._entityCheckTimer = null;
+        const sig = Object.keys((this._hass && this._hass.states) || {}).sort().join(",");
+        if (this._entitySig !== undefined && sig !== this._entitySig) this._checkEntityIssues();
+        this._entitySig = sig;
+      }, 2000);
+    }
+  }
+
+  async _checkEntityIssues() {
+    if (!this._hass || !this._workspace) return;
+    try {
+      const before = JSON.stringify(this._entityIssues);
+      const res = await this._hass.callWS({ type: "lexi_assist/entity_fix", action: "check" });
+      this._applyDicts(res);
+      if (typeof res.rename_seq === "number" && typeof this._renameSeq === "number" && res.rename_seq > this._renameSeq && !this._hasUnsaved() && !this._saving) {
+        await this._loadWorkspace(); // the opened dictionary now has the new entity ids
+        return;
+      }
+      if (JSON.stringify(this._entityIssues) !== before) this._render();
+    } catch (err) {
+      /* the next change tries again */
     }
   }
 
@@ -420,6 +447,8 @@ class LexiAssistPanel extends HTMLElement {
       const res = await this._hass.callWS({ type: "lexi_assist/get_workspace" });
       this._workspace = res.workspace;
       this._applyDicts(res);
+      if (typeof res.rename_seq === "number") this._renameSeq = res.rename_seq;
+      this._entitySig = Object.keys((this._hass && this._hass.states) || {}).sort().join(",");
       if (this._workspace && !Array.isArray(this._workspace.groupCommands)) {
         this._workspace.groupCommands = [];
       }
@@ -518,11 +547,14 @@ class LexiAssistPanel extends HTMLElement {
       const res = await this._hass.callWS({
         type: "lexi_assist/save_workspace",
         dictionary_id: this._editingId || undefined,
+        rename_seq: typeof this._renameSeq === "number" ? this._renameSeq : undefined,
         // keys starting with "_" (copy markers) are panel-only
         workspace: JSON.parse(JSON.stringify(this._workspace, (k, v) => (k.startsWith("_") ? undefined : v))),
       });
       this._dirty.clear();
       this._applyDicts(res);
+      if (res.workspace) this._workspace = res.workspace; // entities renamed in HA meanwhile: the saved copy has the new ids
+      if (typeof res.rename_seq === "number") this._renameSeq = res.rename_seq;
       ["entities", "groupCommands", "attributeCommands"].forEach((key) =>
         (this._workspace[key] || []).forEach((rec) => {
           delete rec._copyOf;
@@ -553,6 +585,7 @@ class LexiAssistPanel extends HTMLElement {
     this._dicts = res.dictionaries;
     this._editingId = res.editing_id || "";
     this._langWarning = res.language_warning || null;
+    if (res.entity_issues) this._entityIssues = res.entity_issues;
     if (this._testDictId && !this._dicts.some((d) => d.id === this._testDictId)) this._testDictId = "";
   }
 
@@ -661,6 +694,121 @@ class LexiAssistPanel extends HTMLElement {
       ${cur.active ? "" : `<button class="btn btn-sec btn-xs" id="dictActivateBtn">${this._escapeHtml(this._t("dict.activate"))}</button>`}
       <button class="btn btn-sec btn-xs" id="dictMgrBtn">${this._escapeHtml(this._t("dict.manage"))}</button>
     </div>`;
+  }
+
+  // ---------- entities renamed or removed in Home Assistant (1.4.0b3) ----------
+
+  _missingSet() {
+    const iss = this._entityIssues || {};
+    return new Set((iss.missing || []).filter((m) => !m.ignored).map((m) => m.entityId));
+  }
+
+  _renderEntityIssues() {
+    const iss = this._entityIssues || {};
+    const open = (iss.missing || []).filter((m) => !m.ignored);
+    let out = "";
+    if ((iss.renamed || []).length) {
+      const list = iss.renamed.slice(-5).map((r) => this._t("watch.renamed_item", { old: r.old, new: r.new, dicts: (r.dictionaryNames || []).join(", ") }));
+      out += `<div class="lang-warn watch-ok">
+        <div><strong>✓ ${this._escapeHtml(this._t("watch.renamed_title", { count: iss.renamed.length }))}</strong>
+        ${list.map((x) => '<div class="muted mono">' + this._escapeHtml(x) + "</div>").join("")}</div>
+        <div class="actions"><button class="btn btn-sec btn-sm" id="watchRenamedOk">${this._escapeHtml(this._t("watch.ok"))}</button></div>
+      </div>`;
+    }
+    if (open.length) {
+      out += `<div class="lang-warn">
+        <div><strong>⚠ ${this._escapeHtml(this._t("watch.missing_title", { count: open.length }))}</strong>
+        <div class="muted">${this._escapeHtml(this._t("watch.missing_text", { list: open.slice(0, 4).map((m) => m.entityId).join(", ") + (open.length > 4 ? " …" : "") }))}</div></div>
+        <div class="actions"><button class="btn btn-sm" id="watchFixBtn">${this._escapeHtml(this._t("watch.fix"))}</button></div>
+      </div>`;
+    }
+    return out;
+  }
+
+  _refLabel(r) {
+    const kind = this._t("watch.kind_" + r.kind);
+    return (this._dicts.length > 1 ? r.dictionaryName + " · " : "") + kind + (r.name ? " „" + r.name + "“" : "");
+  }
+
+  _renderEntityFixModal() {
+    const iss = this._entityIssues || {};
+    const all = iss.missing || [];
+    const open = all.filter((m) => !m.ignored);
+    const ignored = all.filter((m) => m.ignored);
+    const row = (m, i) => `<div class="card fix-row" style="padding:12px;">
+        <div class="mono" style="font-weight:700;">${this._escapeHtml(m.entityId)}</div>
+        <div class="muted" style="margin:4px 0 10px;">${this._escapeHtml(this._t("watch.used_in"))} ${m.refs.map((r) => this._escapeHtml(this._refLabel(r))).join(" · ")}</div>
+        <div class="row" style="align-items:flex-end;">
+          <div style="flex:1;min-width:220px;"><label>${this._escapeHtml(this._t("watch.replace_with"))}</label>${this._renderEntityPicker(`data-fix-new="${i}"`, this._fixPick[m.entityId] || "", this._t("ent.picker_ph"))}</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="btn btn-sm" data-fix-replace="${i}">${this._escapeHtml(this._t("watch.replace"))}</button>
+            <button class="btn btn-danger btn-sm" data-fix-remove="${i}">${this._escapeHtml(this._t("watch.remove"))}</button>
+            <button class="btn btn-sec btn-sm" data-fix-ignore="${i}">${this._escapeHtml(this._t("watch.ignore"))}</button>
+          </div>
+        </div>
+      </div>`;
+    return `<div class="backdrop"><div class="modal" role="dialog" aria-modal="true" style="max-width:760px;">
+      <div class="row"><h2 style="margin:0;font-size:16px;">${this._escapeHtml(this._t("watch.modal_title"))}</h2><button class="btn btn-sec btn-sm" id="closeModalBtn">✕</button></div>
+      <div class="muted" style="margin:6px 0 12px;">${this._escapeHtml(this._t("watch.modal_intro"))}</div>
+      ${open.length ? open.map((m) => row(m, all.indexOf(m))).join("") : '<div class="muted" style="padding:12px 0;">' + this._escapeHtml(this._t("watch.none")) + "</div>"}
+      ${ignored.length ? `<div style="margin-top:14px;font-weight:600;">${this._escapeHtml(this._t("watch.ignored_title"))}</div>
+        ${ignored.map((m) => `<div class="row" style="padding:6px 0;border-bottom:1px solid var(--divider-color,#e2e8f0);"><span class="mono">${this._escapeHtml(m.entityId)}</span><button class="btn btn-sec btn-xs" data-fix-unignore="${all.indexOf(m)}">${this._escapeHtml(this._t("watch.unignore"))}</button></div>`).join("")}` : ""}
+    </div></div>`;
+  }
+
+  async _entityFix(action, extra = {}) {
+    if (!this._hass) return;
+    const edits = action === "replace" || action === "remove";
+    if (edits && this._hasUnsaved() && !window.confirm(this._t("watch.unsaved_confirm"))) return;
+    try {
+      const res = await this._hass.callWS({ type: "lexi_assist/entity_fix", action, ...extra });
+      this._applyDicts(res);
+      if (edits) {
+        this._statusMsg = this._t("watch.done", { count: (res.changed || []).length });
+        if ((res.changed || []).length) {
+          this._dirty.clear();
+          this._combinations = null;
+          await this._loadWorkspace();
+          return;
+        }
+      }
+      this._render();
+    } catch (err) {
+      this._statusMsg = this._t("dict.error") + " " + (err.message || err);
+      this._render();
+    }
+  }
+
+  _bindEntityFixEvents($, $$) {
+    const ok = $("watchRenamedOk");
+    if (ok) ok.onclick = () => this._entityFix("dismiss_renamed");
+    const fix = $("watchFixBtn");
+    if (fix) fix.onclick = () => { this._modal = "entityfix"; this._render(); };
+    if (this._modal !== "entityfix") return;
+    const all = (this._entityIssues || {}).missing || [];
+    const at = (b, attr) => all[Number(b.getAttribute(attr))];
+    $$("[data-fix-new]").forEach((inp) => {
+      inp.addEventListener("change", () => {
+        const m = at(inp, "data-fix-new");
+        if (m) this._fixPick[m.entityId] = inp.value.trim().toLowerCase();
+      });
+    });
+    $$("[data-fix-replace]").forEach((b) => (b.onclick = () => {
+      const m = at(b, "data-fix-replace");
+      const inp = this.shadowRoot.querySelector('[data-fix-new="' + b.getAttribute("data-fix-replace") + '"]');
+      const target = String((inp && inp.value) || this._fixPick[m.entityId] || "").trim().toLowerCase();
+      if (!target.includes(".")) {
+        if (inp) inp.focus();
+        return;
+      }
+      this._entityFix("replace", { entity_id: m.entityId, new_entity_id: target });
+    }));
+    $$("[data-fix-remove]").forEach((b) => (b.onclick = () => {
+      const m = at(b, "data-fix-remove");
+      if (window.confirm(this._t("watch.remove_confirm", { id: m.entityId, count: m.refs.length }))) this._entityFix("remove", { entity_id: m.entityId });
+    }));
+    $$("[data-fix-ignore]").forEach((b) => (b.onclick = () => this._entityFix("ignore", { entity_id: at(b, "data-fix-ignore").entityId })));
+    $$("[data-fix-unignore]").forEach((b) => (b.onclick = () => this._entityFix("unignore", { entity_id: at(b, "data-fix-unignore").entityId })));
   }
 
   _renderLangWarning() {
@@ -1384,6 +1532,10 @@ class LexiAssistPanel extends HTMLElement {
           padding: 10px 24px; background: #fef3c7; color: #78350f; border-bottom: 1px solid #fcd34d;
         }
         .lang-warn .muted { color: #92400e; }
+        .lang-warn.watch-ok { background: #dcfce7; color: #14532d; border-bottom-color: #86efac; }
+        .lang-warn.watch-ok .muted { color: #166534; }
+        .fix-row { margin-bottom: 10px; }
+        .badge.badge-missing { background: rgba(217,119,6,0.16); color: #b45309; }
         tr.combo-off td { opacity: .55; }
         tr.combo-off td strong { text-decoration: line-through; }
         tr.combo-off td:last-child { opacity: 1; }
@@ -1463,6 +1615,7 @@ class LexiAssistPanel extends HTMLElement {
       </div>
 
       ${this._renderLangWarning()}
+      ${this._renderEntityIssues()}
       <div class="tabs">
         <button class="tab ${this._tab === "entities" ? "active" : ""}" data-tab="entities">${this._escapeHtml(this._t("tab.entities"))} (${(ws.entities || []).length})</button>
         <button class="tab ${this._tab === "groups" ? "active" : ""}" data-tab="groups">${this._escapeHtml(this._t("tab.groups"))} (${(ws.groupCommands || []).length})</button>
@@ -1491,6 +1644,7 @@ class LexiAssistPanel extends HTMLElement {
 
       ${this._modal === "savecheck" ? this._renderSaveCheckModal() : ""}
       ${this._modal === "dicts" ? this._renderDictsModal() : ""}
+      ${this._modal === "entityfix" ? this._renderEntityFixModal() : ""}
     `;
 
     this._bindEvents(ws);
@@ -2036,6 +2190,7 @@ class LexiAssistPanel extends HTMLElement {
     if (realRunBtn) realRunBtn.onclick = () => this._runTest(true);
 
     this._bindDictEvents($, $$);
+    this._bindEntityFixEvents($, $$);
 
     // Modals
     const closeBtn = $("closeModalBtn");
@@ -2696,6 +2851,7 @@ class LexiAssistPanel extends HTMLElement {
       const id = String(e.entityId || "").trim().toLowerCase();
       if (id) idCount.set(id, (idCount.get(id) || 0) + 1);
     });
+    const missing = this._missingSet();
     const isDup = (e) => (idCount.get(String(e.entityId || "").trim().toLowerCase()) || 0) > 1;
     const entLabel = (e) => (e.friendlyName || e.entityId) + ((e.standaloneForms || []).length ? " – " + e.standaloneForms.slice(0, 2).join(", ") : "");
     let notice = "";
@@ -2747,7 +2903,7 @@ class LexiAssistPanel extends HTMLElement {
             ? '<div style="padding:24px;text-align:center;" class="muted">' + this._escapeHtml(this._t("ent.search_none", { q: query })) + '<div style="margin-top:10px;"><button class="btn btn-sec btn-sm" id="entSearchClear">' + this._escapeHtml(this._t("ent.search_clear")) + "</button></div></div>"
             : '<div style="padding:24px;text-align:center;" class="muted">' + this._escapeHtml(this._t("ent.empty_list")) + "</div>") : list.map(({ ent, idx }) => `
             <button class="list-btn ${idx === activeIdx ? "active" : ""}" data-select-ent="${idx}">
-              <div style="font-weight:600;font-size:13px;">${this._escapeHtml(ent.friendlyName || ent.entityId || this._t("ent.new"))}${ent._isNew ? '<span class="badge badge-copy">' + this._escapeHtml(this._t("common.new_badge")) + "</span>" : ""}${ent._copyOf ? '<span class="badge badge-copy">' + this._escapeHtml(this._t("common.copy_badge")) + "</span>" : ""}${isDup(ent) ? '<span class="badge badge-dup" title="' + this._escapeHtml(this._t("ent.dup_here")) + '">' + this._escapeHtml(this._t("ent.dup_badge")) + "</span>" : ""}</div>
+              <div style="font-weight:600;font-size:13px;">${this._escapeHtml(ent.friendlyName || ent.entityId || this._t("ent.new"))}${ent._isNew ? '<span class="badge badge-copy">' + this._escapeHtml(this._t("common.new_badge")) + "</span>" : ""}${ent._copyOf ? '<span class="badge badge-copy">' + this._escapeHtml(this._t("common.copy_badge")) + "</span>" : ""}${missing.has(String(ent.entityId || "").toLowerCase()) ? '<span class="badge badge-missing" title="' + this._escapeHtml(this._t("watch.badge_hint")) + '">' + this._escapeHtml(this._t("watch.badge")) + "</span>" : ""}${isDup(ent) ? '<span class="badge badge-dup" title="' + this._escapeHtml(this._t("ent.dup_here")) + '">' + this._escapeHtml(this._t("ent.dup_badge")) + "</span>" : ""}</div>
               <div class="mono muted">${this._escapeHtml(ent.entityId)}</div>
               <div class="muted" style="margin-top:3px;">${this._escapeHtml(modeName(ent.mode))} · ${this._escapeHtml((ent.standaloneForms || []).join(", "))}</div>
             </button>`).join("")}

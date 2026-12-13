@@ -20,6 +20,7 @@ from .language_presets import (
     load_language_presets,
 )
 from .lexicon_engine import LexiconEngine
+from .entity_watch import async_update_issue, entity_issues
 from .storage import async_persist, get_library
 
 
@@ -31,6 +32,7 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_test_phrase)
     websocket_api.async_register_command(hass, ws_get_combinations)
     websocket_api.async_register_command(hass, ws_dictionaries)
+    websocket_api.async_register_command(hass, ws_entity_fix)
 
 
 def _stats(engine: LexiconEngine) -> dict[str, Any]:
@@ -49,6 +51,8 @@ def _dictionaries_payload(hass: HomeAssistant) -> dict[str, Any]:
         "dictionaries": lib.list(),
         "editing_id": lib.editing_id,
         "language_warning": lib.language_warning(detected.get("raw_code") or detected.get("base_code")),
+        "rename_seq": lib.rename_seq,
+        "entity_issues": entity_issues(hass),
     }
 
 
@@ -127,6 +131,7 @@ async def ws_get_workspace(
         vol.Required("type"): "lexi_assist/save_workspace",
         vol.Required("workspace"): dict,
         vol.Optional("dictionary_id"): str,
+        vol.Optional("rename_seq"): int,
     }
 )
 @websocket_api.async_response
@@ -141,11 +146,16 @@ async def ws_save_workspace(
     if did not in lib.workspaces:
         connection.send_error(msg["id"], "not_found", f"Dictionary {did} does not exist")
         return
-    engine = lib.save(did, msg["workspace"])
+    seq = msg.get("rename_seq")
+    # Entities renamed in Home Assistant while the page was open: the saved copy gets the new ids.
+    renamed = seq is not None and seq < lib.rename_seq
+    engine = lib.save(did, msg["workspace"], seq)
     await async_persist(hass)
-    connection.send_result(
-        msg["id"], {"saved": True, "stats": _stats(engine), **_dictionaries_payload(hass)}
-    )
+    async_update_issue(hass)
+    result = {"saved": True, "stats": _stats(engine), **_dictionaries_payload(hass)}
+    if renamed:
+        result["workspace"] = lib.workspace(did)
+    connection.send_result(msg["id"], result)
 
 
 @websocket_api.websocket_command(
@@ -343,3 +353,38 @@ async def ws_dictionaries(
         return
     await async_persist(hass, write_yaml=action in ("create", "delete", "activate", "deactivate"))
     connection.send_result(msg["id"], {**_dictionaries_payload(hass), **extra})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "lexi_assist/entity_fix",
+        vol.Required("action"): vol.In(["replace", "remove", "ignore", "unignore", "dismiss_renamed", "check"]),
+        vol.Optional("entity_id", default=""): str,
+        vol.Optional("new_entity_id", default=""): str,
+    }
+)
+@websocket_api.async_response
+async def ws_entity_fix(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Resolve an entity that no longer exists in Home Assistant, in every dictionary."""
+    lib = get_library(hass)
+    action = msg["action"]
+    changed: list[str] = []
+    try:
+        if action == "replace":
+            changed = lib.rename_entity(msg["entity_id"], msg["new_entity_id"])
+        elif action == "remove":
+            changed = lib.remove_entity(msg["entity_id"])
+        elif action in ("ignore", "unignore"):
+            lib.ignore_missing(msg["entity_id"], action == "ignore")
+        elif action == "dismiss_renamed":
+            lib.dismiss_rename_notices()
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+        return
+    await async_persist(hass, write_yaml=bool(changed))
+    async_update_issue(hass)
+    connection.send_result(msg["id"], {"changed": changed, **_dictionaries_payload(hass)})

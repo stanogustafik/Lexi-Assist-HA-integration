@@ -31,5 +31,11 @@
     "error": {
       "one_per_language": "Odaberi najviše jedan rječnik po jeziku."
     }
+  },
+  "issues": {
+    "missing_entities": {
+      "title": "LexiAssist koristi entitete koji više ne postoje",
+      "description": "Entiteti iz LexiAssist rječnika koji više ne postoje u Home Assistantu ({count}): {entities}.\n\nGlasovne naredbe za njih ne rade. Otvori LexiAssist panel i za svaki odaberi: zamijeni drugim entitetom, ukloni iz rječnika ili zanemari."
+    }
   }
 }

@@ -31,5 +31,11 @@
     "error": {
       "one_per_language": "Scegli al massimo un dizionario per lingua."
     }
+  },
+  "issues": {
+    "missing_entities": {
+      "title": "LexiAssist usa entità che non esistono più",
+      "description": "{count} entità usate nei dizionari di LexiAssist non esistono più in Home Assistant: {entities}.\n\nI comandi vocali per queste entità non funzionano. Apri il pannello LexiAssist e, per ciascuna, sostituiscila con un'altra entità, rimuovila dai dizionari o ignorala."
+    }
   }
 }

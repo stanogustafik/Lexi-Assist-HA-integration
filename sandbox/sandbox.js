@@ -7,7 +7,7 @@ const WS_KEY_V1 = "lexi-sandbox-workspace-v1"; // <= 1.3: one workspace, read on
 const ST_KEY = "lexi-sandbox-states-v1";
 const VOICE_KEY = "lexi-sandbox-voice-lang";
 let VOICE_LANG = (() => { try { return localStorage.getItem(VOICE_KEY) || "sk"; } catch { return "sk"; } })();
-const PANEL_VERSION = "1.4.0b2";
+const PANEL_VERSION = "1.4.0b3";
 
 const AREAS = {
   "light.obyvacka_strop": "Obývačka", "light.vianocna_retaz": "Obývačka", "climate.klima_obyvacka": "Obývačka",
@@ -270,11 +270,34 @@ function renderDevices() {
     const active = ["on", "open", "unlocked", "cleaning", "playing", "heat", "cool", "auto", "dry", "fan_only"].includes(s.state);
     const unit = s.attributes.unit_of_measurement && !dom.startsWith("climate") ? " " + s.attributes.unit_of_measurement : "";
     const btn = TOGGLE.has(dom) ? `<button class="tg" data-id="${esc(s.entity_id)}" aria-label="Prepnúť ${esc(s.attributes.friendly_name)}">${s.state === "on" ? "Vyp." : "Zap."}</button>` : "";
-    return `<li class="${active ? "on" : ""}"><div><b>${esc(s.attributes.friendly_name)}</b><code>${esc(s.entity_id)}</code>${detail(s) ? `<small>${esc(detail(s))}</small>` : ""}</div><span class="st">${esc(s.state)}${esc(unit)}</span>${btn}</li>`;
+    const tools = `<span class="dev-tools"><button class="dv" data-ren="${esc(s.entity_id)}" title="Premenovať entity_id (ako v Nastaveniach HA)" aria-label="Premenovať ${esc(s.entity_id)}">✎</button><button class="dv" data-del="${esc(s.entity_id)}" title="Odstrániť z Home Assistant" aria-label="Odstrániť ${esc(s.entity_id)}">🗑</button></span>`;
+    return `<li class="${active ? "on" : ""}"><div><b>${esc(s.attributes.friendly_name)}</b><code>${esc(s.entity_id)}</code>${detail(s) ? `<small>${esc(detail(s))}</small>` : ""}${tools}</div><span class="st">${esc(s.state)}${esc(unit)}</span>${btn}</li>`;
   }).join("");
   $("#log").innerHTML = log.length ? log.map((l) => `<li><time>${l.t.toLocaleTimeString("sk")}</time> <code>${esc(l.call)}</code> → ${esc(l.ids.join(", ") || "—")}${Object.keys(l.data).length ? ` <small>${esc(JSON.stringify(l.data))}</small>` : ""}${l.notes.length ? `<small class="note">${esc(l.notes.join("; "))}</small>` : ""}</li>`).join("") : `<li class="empty">Zatiaľ žiadne volania služieb. Skús napríklad „zažni spálňovú lampu“ v Assist okne nižšie (najprv pridaj entitu v paneli).</li>`;
 }
-$("#devices").addEventListener("click", (e) => {
+$("#devices").addEventListener("click", async (e) => {
+  const ren = e.target.closest("[data-ren]");
+  if (ren) {
+    // 1.4.0b3: simulate renaming / removing an entity in Home Assistant
+    const old = ren.dataset.ren;
+    const nu = (prompt("Nové entity_id (ako pri premenovaní v Nastaveniach Home Assistant):", old) || "").trim().toLowerCase();
+    if (!nu || nu === old || !/^[a-z_]+\.[a-z0-9_]+$/.test(nu) || states[nu]) return;
+    const next = {};
+    for (const [k, v] of Object.entries(states)) next[k === old ? nu : k] = k === old ? { ...v, entity_id: nu } : v;
+    states = next; saveStates();
+    if (AREAS[old]) AREAS[nu] = AREAS[old];
+    await callWS({ type: "sandbox/entity_renamed", old, new: nu });
+    refresh();
+    return;
+  }
+  const del = e.target.closest("[data-del]");
+  if (del) {
+    const id = del.dataset.del;
+    if (!confirm("Odstrániť " + id + " z (simulovaného) Home Assistant?")) return;
+    const next = { ...states }; delete next[id]; states = next; saveStates();
+    refresh();
+    return;
+  }
   const b = e.target.closest(".tg"); if (!b) return;
   const id = b.dataset.id;
   callService(id.split(".")[0], "toggle", {}, { entity_id: id });

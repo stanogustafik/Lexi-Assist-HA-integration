@@ -50,6 +50,12 @@ def _dicts(ctx):
         "dictionaries": LIB.list(),
         "editing_id": LIB.editing_id,
         "language_warning": LIB.language_warning(det.get("raw_code") or det.get("base_code")),
+        "rename_seq": LIB.rename_seq,
+        "entity_issues": {
+            "ready": True,
+            "missing": LIB.missing_entities(lambda eid: eid in ctx["states"]),
+            "renamed": LIB.rename_notices(),
+        },
     }
 
 
@@ -93,8 +99,31 @@ def handle(msg_json, ctx_json):
             **_dicts(ctx),
         }
     elif t == "lexi_assist/save_workspace":
-        e = LIB.save(msg.get("dictionary_id") or LIB.editing_id, msg["workspace"])
+        did = msg.get("dictionary_id") or LIB.editing_id
+        seq = msg.get("rename_seq")
+        renamed = seq is not None and seq < LIB.rename_seq
+        e = LIB.save(did, msg["workspace"], seq)
         res = {"saved": True, "stats": _stats(e), **_dicts(ctx)}
+        if renamed:
+            res["workspace"] = LIB.workspace(did)
+        persist = True
+    elif t == "lexi_assist/entity_fix":
+        action = msg["action"]
+        changed = []
+        if action == "replace":
+            changed = LIB.rename_entity(msg.get("entity_id", ""), msg.get("new_entity_id", ""))
+        elif action == "remove":
+            changed = LIB.remove_entity(msg.get("entity_id", ""))
+        elif action in ("ignore", "unignore"):
+            LIB.ignore_missing(msg.get("entity_id", ""), action == "ignore")
+        elif action == "dismiss_renamed":
+            LIB.dismiss_rename_notices()
+        res = {"changed": changed, **_dicts(ctx)}
+        persist = action != "check"
+    elif t == "sandbox/entity_renamed":
+        # What the entity registry listener in entity_watch.py does.
+        changed = LIB.rename_entity(msg["old"], msg["new"], automatic=True)
+        res = {"changed": changed}
         persist = True
     elif t == "lexi_assist/apply_language_pack":
         ws = apply_language_pack_to_workspace(

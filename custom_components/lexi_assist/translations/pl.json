@@ -31,5 +31,11 @@
     "error": {
       "one_per_language": "Wybierz najwyżej jeden słownik dla każdego języka."
     }
+  },
+  "issues": {
+    "missing_entities": {
+      "title": "LexiAssist używa encji, które już nie istnieją",
+      "description": "Encje używane w słownikach LexiAssist, które już nie istnieją w Home Assistant ({count}): {entities}.\n\nPolecenia głosowe dla nich nie działają. Otwórz panel LexiAssist i dla każdej wybierz: zastąp inną encją, usuń ze słowników lub ignoruj."
+    }
   }
 }

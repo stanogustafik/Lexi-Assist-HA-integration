@@ -31,5 +31,11 @@
     "error": {
       "one_per_language": "Wähle höchstens ein Wörterbuch pro Sprache."
     }
+  },
+  "issues": {
+    "missing_entities": {
+      "title": "LexiAssist verwendet Entitäten, die nicht mehr existieren",
+      "description": "{count} Entitäten aus den LexiAssist-Wörterbüchern existieren in Home Assistant nicht mehr: {entities}.\n\nSprachbefehle dafür funktionieren nicht. Öffne das LexiAssist-Panel und ersetze jede durch eine andere Entität, entferne sie aus den Wörterbüchern oder ignoriere sie."
+    }
   }
 }

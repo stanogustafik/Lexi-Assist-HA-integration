@@ -31,5 +31,11 @@
     "error": {
       "one_per_language": "Vyber nejvýš jeden slovník pro každý jazyk."
     }
+  },
+  "issues": {
+    "missing_entities": {
+      "title": "LexiAssist používá entity, které už neexistují",
+      "description": "Entity použité ve slovnících LexiAssist, které už v Home Assistant neexistují ({count}): {entities}.\n\nHlasové příkazy pro ně nefungují. Otevřete panel LexiAssist a u každé zvolte: nahradit jinou entitou, odstranit ze slovníků, nebo ignorovat."
+    }
   }
 }

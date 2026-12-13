@@ -31,6 +31,7 @@ from .const import (
 )
 from .language_presets import async_detect_assistant_language, build_initial_workspace
 from .lexicon_engine import migrate_workspace
+from .entity_watch import async_setup_entity_watch
 from .storage import async_load_library, async_persist
 from .websocket_api import async_register_websocket_commands
 
@@ -93,6 +94,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await async_persist(hass)
 
     async_register_websocket_commands(hass)
+    async_setup_entity_watch(hass)
 
     frontend_dir = str(Path(__file__).parent / "frontend")
     if StaticPathConfig is not None:
@@ -128,6 +130,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload LexiAssist integration and remove its sidebar panel."""
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
+        for unsub in hass.data.get(DOMAIN, {}).get("unsubs", []):
+            unsub()
         frontend.async_remove_panel(hass, PANEL_URL_PATH)
         hass.data.pop(DOMAIN, None)
     return unload_ok
