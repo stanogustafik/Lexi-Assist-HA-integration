@@ -18,8 +18,8 @@ const _depsReady = Promise.all([import("./lexi-option-catalog.js" + _q), import(
   }
 );
 
-const TEMP_SUFFIXES = ["°c", "°f", "°", "degrees", "degree", "stupňov", "stupne", "stupeň", "stupňů", "stupně", "stopni", "stopnie", "grad", "grade", "fok", "fokra", "stupnjeva", "stupnja", "градусов", "градуса", "градусів", "градуси", "graden", "degrés", "gradi"];
-const PCT_SUFFIXES = ["%", "percent", "percento", "percent", "percent", "percenta", "prozent", "procent", "procenta", "procentu", "posto", "százalék", "százalékra", "процентов", "процента", "відсотків", "відсотки", "pour cent", "per cento"];
+const TEMP_SUFFIXES = ["°c", "°f", "°", "degrees", "degree", "stupňov", "stupne", "stupeň", "stupňů", "stupně", "stopni", "stopnie", "grad", "grade", "fok", "fokra", "stupnjeva", "stupnja", "градусов", "градуса", "градусів", "градуси", "graden", "degrés", "degré", "gradi", "grado"];
+const PCT_SUFFIXES = ["%", "percent", "percento", "percenta", "prozent", "procent", "procenta", "procentu", "posto", "százalék", "százalékra", "процентов", "процента", "відсотків", "відсотки", "pour cent", "per cento"];
 
 /**
  * Built-in command templates per domain.
@@ -227,7 +227,7 @@ class LexiAssistPanel extends HTMLElement {
     this._cmdDraft = null;
     this._cmdErrors = [];
     this._grpDomFilter = "all";
-    this._combo = { query: "", sort: "phrase_asc", source: "all", collisions: false };
+    this._combo = { query: "", sort: "phrase_asc", source: "all", collisions: false, blocked: false };
     this._savedSnapshot = "";
 
     this._testText = "";
@@ -463,6 +463,7 @@ class LexiAssistPanel extends HTMLElement {
         sort: c.sort,
         source: c.source,
         only_collisions: c.collisions,
+        only_blocked: Boolean(c.blocked),
       });
       this._render();
       if (c.refocus) {
@@ -1094,6 +1095,10 @@ class LexiAssistPanel extends HTMLElement {
           color: var(--primary-text-color, #0f172a);
         }
         .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+        .btn-xs { padding: 3px 8px; font-size: 11px; }
+        tr.combo-off td { opacity: .55; }
+        tr.combo-off td strong { text-decoration: line-through; }
+        tr.combo-off td:last-child { opacity: 1; }
         .muted { font-size: 12px; color: var(--secondary-text-color, #64748b); }
         .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
         .seg { display: inline-flex; gap: 4px; padding: 4px; background: var(--primary-background-color, #f1f5f9); border-radius: 8px; }
@@ -1329,6 +1334,11 @@ class LexiAssistPanel extends HTMLElement {
             if (rec.mode === "direct") rec.directService = this._defaultDirectService(dom);
           }
           this._render();
+          return;
+        }
+        if (field === "queryPrefixes") {
+          if (e.target.checked) delete ws.entities[idx].queryPrefixes;
+          else ws.entities[idx].queryPrefixes = false;
           return;
         }
         if (field === "standaloneForms") {
@@ -1588,6 +1598,14 @@ class LexiAssistPanel extends HTMLElement {
     });
     const comboColl = $("comboCollisions");
     if (comboColl) comboColl.onchange = (e) => { this._combo.collisions = e.target.checked; this._loadCombinations(); };
+    const comboBlocked = $("comboBlocked");
+    if (comboBlocked) comboBlocked.onchange = (e) => { this._combo.blocked = e.target.checked; this._loadCombinations(); };
+    $$("[data-combo-block]").forEach((b) => {
+      b.onclick = () => {
+        const p = ((this._combinations || {}).phrases || [])[Number(b.getAttribute("data-combo-block"))];
+        if (p) this._toggleBlocked(p);
+      };
+    });
     const copyYamlBtn = $("copyYamlBtn");
     if (copyYamlBtn) {
       copyYamlBtn.onclick = () => {
@@ -1618,6 +1636,40 @@ class LexiAssistPanel extends HTMLElement {
   }
 
   // ---------- copies, dirty tracking, duplicate checks ----------
+
+  /** Query verbs of the Commands section for a domain ("aká je, koľko je"). */
+  _queryVerbsFor(domain) {
+    const verbs = [];
+    ((this._workspace && this._workspace.actions) || []).forEach((a) => {
+      if (a.enabled !== false && a.intentType === "query" && (a.domains || []).includes(domain)) verbs.push(...(a.phrases || []));
+    });
+    return [...new Set(verbs)].slice(0, 4).join(", ") || "—";
+  }
+
+  /** Phrases switched off in Combinations, as stored in the workspace. */
+  _blockedList() {
+    const ws = this._workspace;
+    if (!ws) return [];
+    if (!Array.isArray(ws.blockedPhrases)) ws.blockedPhrases = [];
+    return ws.blockedPhrases;
+  }
+
+  _isBlocked(p) {
+    return this._blockedList().some((b) => b.key === p.key && b.entityId === p.entity_id);
+  }
+
+  _toggleBlocked(p) {
+    const list = this._blockedList();
+    const i = list.findIndex((b) => b.key === p.key && b.entityId === p.entity_id);
+    if (i >= 0) list.splice(i, 1);
+    else list.push({ key: p.key, entityId: p.entity_id, phrase: p.phrase });
+    this._render();
+  }
+
+  /** True when a row shown in Combinations differs from what the engine compiled (switched off or back on, not saved yet). */
+  _blockPending(data) {
+    return ((data && data.phrases) || []).some((p) => this._isBlocked(p) !== Boolean(p.blocked));
+  }
 
   _markDirty(kind, rec) {
     if (rec && rec.id) this._dirty.add(kind + ":" + rec.id);
@@ -2244,6 +2296,8 @@ class LexiAssistPanel extends HTMLElement {
               <div>
                 <label>${this._escapeHtml(this._t("ent.resp_passive"))}</label>
                 <input value="${this._escapeHtml(active.passiveResponseTemplate || "")}" data-ent-edit="${activeIdx}" data-field="passiveResponseTemplate" placeholder="${this._escapeHtml(this._eg("ex.passive_reply"))}" />
+                <label style="display:flex;align-items:center;gap:6px;margin:10px 0 0;font-weight:normal;"><input type="checkbox" style="width:auto;" ${active.queryPrefixes !== false ? "checked" : ""} data-ent-edit="${activeIdx}" data-field="queryPrefixes" /> ${this._escapeHtml(this._t("ent.query_prefixes", { verbs: this._queryVerbsFor(active.domain) }))}</label>
+                <div class="muted" style="margin-top:4px;">${this._escapeHtml(this._t("ent.query_prefixes_hint"))}</div>
               </div>
             ` : active.mode === "direct" ? `
               <div class="grid2" style="margin-top:12px;">
@@ -2495,6 +2549,7 @@ class LexiAssistPanel extends HTMLElement {
     const matched = data.matched ?? data.total ?? 0;
     const sorts = ["phrase_asc", "phrase_desc", "entity", "action", "type", "newest", "oldest"];
     const sources = ["all", "entity", "group", "attribute"];
+    const blockedN = this._blockedList().length;
     const typeLabel = { exact: "combo.type_exact", number: "combo.type_number", option: "combo.type_option", query: "combo.type_query" };
     const isPhrases = this._comboSubtab === "phrases";
     return `
@@ -2509,22 +2564,24 @@ class LexiAssistPanel extends HTMLElement {
           <label for="comboSort" style="margin:0;white-space:nowrap;">${this._escapeHtml(this._t("sort.label"))}</label>
           <select id="comboSort" style="width:auto;padding:6px 10px;font-size:12px;">${sorts.map((x) => `<option value="${x}" ${c.sort === x ? "selected" : ""}>${this._escapeHtml(this._t("combo.sort_" + x))}</option>`).join("")}</select>
           <label style="margin:0;display:flex;align-items:center;gap:4px;white-space:nowrap;"><input id="comboCollisions" type="checkbox" style="width:auto;" ${c.collisions ? "checked" : ""} /> ${this._escapeHtml(this._t("combo.only_collisions"))}</label>
+          <label style="margin:0;display:flex;align-items:center;gap:4px;white-space:nowrap;" title="${this._escapeHtml(this._t("combo.blocked_hint"))}"><input id="comboBlocked" type="checkbox" style="width:auto;" ${c.blocked ? "checked" : ""} /> ${this._escapeHtml(this._t("combo.only_blocked"))} (${blockedN})</label>
         </div>` : '<button class="btn btn-sec" id="copyYamlBtn">' + this._escapeHtml(this._t("combo.copy")) + "</button>"}
       </div>
 
       ${isPhrases ? `
-        <div class="muted toolbar" style="margin-top:-6px;">${this._escapeHtml(this._t("combo.count", { shown, matched, total: data.total || 0 }))}${shown < matched ? " · " + this._escapeHtml(this._t("combo.limited", { shown })) : ""}</div>
+        <div class="muted toolbar" style="margin-top:-6px;">${this._escapeHtml(this._t(c.blocked ? "combo.count_blocked" : "combo.count", { shown, matched, total: data.total || 0 }))}${shown < matched ? " · " + this._escapeHtml(this._t("combo.limited", { shown })) : ""}${this._blockPending(data) ? ' · <span style="color:#d97706;">' + this._escapeHtml(this._t("combo.block_pending")) + "</span>" : ""}</div>
         <div class="card table-wrap" style="padding:0;">
           <table>
-            <thead><tr><th>${this._escapeHtml(this._t("combo.col_phrase"))}</th><th>${this._escapeHtml(this._t("combo.col_entity"))}</th><th>${this._escapeHtml(this._t("combo.col_action"))}</th><th>${this._escapeHtml(this._t("combo.col_type"))}</th><th>${this._escapeHtml(this._t("combo.col_reply"))}</th></tr></thead>
+            <thead><tr><th>${this._escapeHtml(this._t("combo.col_phrase"))}</th><th>${this._escapeHtml(this._t("combo.col_entity"))}</th><th>${this._escapeHtml(this._t("combo.col_action"))}</th><th>${this._escapeHtml(this._t("combo.col_type"))}</th><th>${this._escapeHtml(this._t("combo.col_reply"))}</th><th></th></tr></thead>
             <tbody>
-              ${(data.phrases || []).map((p) => `<tr>
+              ${(data.phrases || []).map((p, i) => { const off = this._isBlocked(p); return `<tr class="${off ? "combo-off" : ""}">
                 <td><strong>${this._escapeHtml(p.phrase)}</strong>${p.type === "number" ? ' <span class="badge">{number}</span>' : ""}${p.collision ? ' <span class="badge badge-copy">' + this._escapeHtml(this._t("combo.collision")) + "</span>" : ""}</td>
                 <td class="mono">${this._escapeHtml(p.entity_id)}</td>
                 <td class="mono">${this._escapeHtml(p.service)}${p.option ? " = " + this._escapeHtml(p.option) : ""}</td>
                 <td class="muted">${this._escapeHtml(this._t(typeLabel[p.type] || "combo.type_exact"))} · ${this._escapeHtml(this._t("combo.src_" + (p.source || "entity")))}</td>
                 <td>${p.response ? this._escapeHtml(p.response) : '<span class="muted">' + this._escapeHtml(this._t("common.silent")) + "</span>"}</td>
-              </tr>`).join("") || '<tr><td colspan="5" class="muted">' + this._escapeHtml(this._t(c.query || c.collisions || c.source !== "all" ? "combo.none_found" : "combo.none")) + "</td></tr>"}
+                <td style="white-space:nowrap;text-align:right;"><button class="btn btn-sec btn-xs" data-combo-block="${i}" title="${this._escapeHtml(this._t(off ? "combo.restore_hint" : "combo.block_hint"))}">${this._escapeHtml(this._t(off ? "combo.restore" : "combo.block"))}</button></td>
+              </tr>`; }).join("") || '<tr><td colspan="6" class="muted">' + this._escapeHtml(this._t(c.blocked ? "combo.none_blocked" : c.query || c.collisions || c.source !== "all" ? "combo.none_found" : "combo.none")) + "</td></tr>"}
             </tbody>
           </table>
         </div>

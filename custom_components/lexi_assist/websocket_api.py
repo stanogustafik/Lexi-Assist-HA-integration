@@ -201,6 +201,7 @@ async def ws_apply_language_pack(
         vol.Optional("sort", default="phrase_asc"): str,
         vol.Optional("source", default="all"): vol.In(["all", "entity", "group", "attribute"]),
         vol.Optional("only_collisions", default=False): bool,
+        vol.Optional("only_blocked", default=False): bool,
         vol.Optional("include_yaml", default=True): bool,
     }
 )
@@ -219,6 +220,7 @@ def ws_get_combinations(
         source=msg["source"],
         only_collisions=msg["only_collisions"],
         limit=msg["limit"],
+        only_blocked=msg["only_blocked"],
     )
     if msg["include_yaml"]:
         result["automations_yaml"] = engine.render_automations_yaml()

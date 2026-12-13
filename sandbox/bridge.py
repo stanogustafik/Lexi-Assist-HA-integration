@@ -73,6 +73,7 @@ def handle(msg_json, ctx_json):
             sort=msg.get("sort", "phrase_asc"),
             source=msg.get("source", "all"),
             only_collisions=bool(msg.get("only_collisions")),
+            only_blocked=bool(msg.get("only_blocked")),
             limit=int(msg.get("limit", 500)),
         )
         if msg.get("include_yaml", True):

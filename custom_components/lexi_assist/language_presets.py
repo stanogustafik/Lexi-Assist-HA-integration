@@ -158,6 +158,7 @@ def build_initial_workspace(
         "actions": copy.deepcopy(pack.get("actions", [])),
         "groupCommands": [],
         "attributeCommands": [],
+        "blockedPhrases": [],
     }
 
 
