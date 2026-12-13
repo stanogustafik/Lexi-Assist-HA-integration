@@ -217,8 +217,6 @@ await new Promise((resolve, reject) => {
   sc.src = "lexi-assist-panel.js?v=" + PANEL_VERSION;
   document.body.appendChild(sc);
 });
-// Clickable preview of the planned AI assistant tab (sandbox only, made-up proposals).
-await import("./ai-preview.js?v=" + PANEL_VERSION);
 let uiLang = "sk";
 const panel = document.createElement("lexi-assist-panel");
 function makeHass() {
