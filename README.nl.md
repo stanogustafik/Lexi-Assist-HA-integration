@@ -27,6 +27,27 @@ De ingebouwde spraakassistent van Home Assistant werkt goed in het Engels, waar 
 
 ---
 
+## Hoeveel tijd en geld het bespaart
+
+In **hybride modus** handelt LexiAssist de dagelijkse commando’s af die het kent; alleen de rest gaat naar je AI-agent. Elk lokaal afgehandeld commando bespaart de denktijd van de AI en de tokens van één verzoek. Home Assistant stuurt de AI bij **elk** verzoek instructies, tools en de lijst met blootgestelde entiteiten mee, dus zelfs *“zet de lamp aan”* kost duizenden tokens.
+
+| Huishouden | Commando’s per dag | Tijd bespaard per dag | Tijd bespaard per maand | Tokens bespaard per dag | Tokens bespaard per maand | AI-kosten bespaard per maand* |
+|---|---|---|---|---|---|---|
+| Klein (appartement, ~30 entiteiten) | 15 | ~45 s | ~23 min | ~75.000 | ~2,3 mln | ~$ 0,20–3,40 |
+| Middel (huis, ~100 entiteiten) | 40 | ~2 min | ~1 u | ~200.000 | ~6 mln | ~$ 0,60–9 |
+| Groot (smart home, 200+ entiteiten) | 100 | ~5 min | ~2,5 u | ~500.000 | ~15 mln | ~$ 1,50–22,50 |
+
+**Dit zijn schattingen, geen metingen.** Aannames:
+
+- de commando’s in de tabel kent LexiAssist (de rest gaat nog steeds naar de AI);
+- een AI-agent doet er ongeveer **3 s** over, LexiAssist minder dan 1 ms (spraak-naar-tekst en tekst-naar-spraak duren in beide gevallen even lang);
+- één AI-verzoek heeft ongeveer **5.000 invoertokens** — wat Home Assistant-gebruikers melden bij zo’n 100 blootgestelde entiteiten; minder entiteiten betekent minder tokens, meer entiteiten veel meer;
+- *kosten: **$ 0,10–1,50 per miljoen invoertokens**, de gangbare bandbreedte van kleine en middelgrote cloudmodellen in 2026 (uitvoertokens niet meegeteld). Prijzen veranderen; controleer je aanbieder. Met een lokaal model (Ollama, llama.cpp) bespaar je in plaats van geld GPU-tijd en stroom.
+
+En los van de cijfers: lokale commando’s werken ook als internet of de AI-dienst uitvalt, en niets wat je thuis zegt, verlaat je huis.
+
+---
+
 ## Wat LexiAssist doet
 
 - **Commando-aliassen per domein:** eigen gesproken werkwoorden voor elke Home Assistant-service, bijvoorbeeld:
@@ -90,7 +111,7 @@ Staat een zin **niet** in je lexicon (bijv. *„Hoe ver is de maan?”*), dan ka
 LexiAssist meldt `MATCH_ALL`-taalondersteuning en volledige Unicode-normalisatie, en werkt dus in **elke taal** die je Whisper/STT en Piper/TTS aankunnen:
 
 - **Automatische taalkeuze:** bij het toevoegen van de integratie kijkt LexiAssist naar de taal van je **Assist-pipeline (STT/TTS)** (anders de systeemtaal van HA) en kiest het passende taalpakket voor.
-- **Meegeleverde startpakketten:** **Slowaaks, Tsjechisch, Pools, Duits, Hongaars, Kroatisch en Engels**, plus **Eigen / leeg** voor elke andere taal — ook voor Nederlands. Begin met *Custom / Empty Starter* en vul de werkwoorden en opvulwoorden (*de, het, een, alsjeblieft*) zelf in.
+- **Meegeleverde startpakketten:** **Slowaaks, Tsjechisch, Pools, Duits, Hongaars, Kroatisch, Nederlands, Italiaans, Frans en Engels**, plus **Eigen / leeg** voor elke andere taal. Elk pakket heeft de dagelijkse werkwoorden (lampen, schakelaars, sloten, rolluiken, sensorvragen), opvulwoorden inclusief lidwoorden (*de, het, een* · *il, la, l’* · *le, la, les, l’*) en spraakantwoorden. Het Nederlandse pakket begrijpt ook scheidbare werkwoorden: *zet de keukenlamp aan*, *doe het rolluik dicht*.
 - **Makkelijk bijdragen:** alle pakketten staan in `custom_components/lexi_assist/language_presets.json` — een nieuwe taal is alleen een nieuwe JSON-regel.
 
 ---
@@ -191,6 +212,8 @@ Klik op **+ Nieuwe entiteit**: in de lijst verschijnt een nieuw item met **nieuw
 | Triggerzinnen | temperatuur in de slaapkamer, hoe warm is het in de slaapkamer | teplota v spálni, aká je teplota v spálni | teplota v ložnici, jaká je teplota v ložnici | temperatura w sypialni, jaka jest temperatura w sypialni | Temperatur im Schlafzimmer, wie warm ist es im Schlafzimmer | bedroom temperature, how warm is the bedroom |
 | Spraakantwoord | In de slaapkamer is het {state} graden. | V spálni je {state} stupňov. | V ložnici je {state} stupňů. | W sypialni jest {state} stopni. | Im Schlafzimmer sind es {state} Grad. | The bedroom is at {state} degrees. |
 
+LexiAssist zet voor elke zin ook de vraagwoorden uit **Commando's** (*wat is de temperatuur in de slaapkamer*). Een zin die al een vraag is (hij begint met een vraagwoord zoals *wat* of bevat *wat is*), krijgt er geen, dus *wat is wat is de temperatuur* ontstaat nooit. Zijn al je zinnen hele vragen, vink dan **Ook vragen met de vraagwoorden uit Commando’s** uit.
+
 Andere hulpmiddelen in deze sectie: zoeken (*Zoek entiteit of alias*), **Sorteren**, het modusfilter en **Dupliceren** — kopieert een entiteit met alle instellingen; kies daarna in de kopie een andere entiteit in *Entity ID* en pas de aliassen aan. Een ongewijzigde kopie opslaan toont een duplicaatwaarschuwing.
 
 ### Groepscommando's
@@ -262,6 +285,7 @@ Overzicht van alle zinnen die LexiAssist heeft gemaakt (zin → entiteit → act
 
 - **Zoeken** in zin, entiteit, actie en antwoord (woorden in elke volgorde, zonder accenten).
 - **Bron**-filter: alles, entiteiten, groepscommando’s of attribuutcommando’s. **Alleen botsingen** toont zinnen die naar meer dan één doel wijzen — hernoem er één. Een klik op **Indexconflicten** bovenaan opent dit filter direct.
+- **Uitschakelen** naast een zin markeert die als onzinnig (bijv. een verkeerde woordvolgorde). Na **Opslaan & opnieuw opbouwen** herkent LexiAssist hem niet meer en laat hem weg uit de YAML. **Uitgeschakeld (N)** toont deze zinnen; **Herstellen** zet er een terug.
 - **Sorteren** op zin A–Z / Z–A, entiteit, actie / domein, soort match of nieuwste / oudste eerst (op het moment waarop de entiteit of het commando is gemaakt).
 - De regel onder de balk toont hoeveel zinnen er getoond worden van hoeveel treffers en het totaal; de tabelkop blijft staan tijdens het scrollen.
 
@@ -342,7 +366,7 @@ LexiAssist bevat transparante PNG-pictogrammen in `custom_components/lexi_assist
 ## Pakketoverzicht
 
 - **Modus:** schone HACS-release (geen vooraf geladen entiteiten, automatische taalkeuze)
-- **Starttalen:** Slowaaks (`sk`), Tsjechisch (`cs`), Pools (`pl`), Duits (`de`), Hongaars (`hu`), Kroatisch (`hr`), Engels (`en`) en Eigen (`custom`)
+- **Starttalen:** Slowaaks (`sk`), Tsjechisch (`cs`), Pools (`pl`), Duits (`de`), Hongaars (`hu`), Kroatisch (`hr`), Nederlands (`nl`), Italiaans (`it`), Frans (`fr`), Engels (`en`) en Eigen (`custom`)
 - **Vooraf ingestelde commandogroepen:** 10
 - **Vooraf geladen entiteiten:** 0
 - **Combinaties:** worden bij het opslaan gecompileerd (enkele ms in een normaal huis), zodra je entiteiten toevoegt

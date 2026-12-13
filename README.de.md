@@ -27,6 +27,27 @@ Der eingebaute Sprachassistent von Home Assistant funktioniert gut auf Englisch,
 
 ---
 
+## Wie viel Zeit und Geld es spart
+
+Im **Hybridmodus** beantwortet LexiAssist die alltäglichen Befehle, die es kennt; nur der Rest geht an deinen KI-Agenten. Jeder lokal erledigte Befehl spart die Denkzeit der KI und die Tokens einer Anfrage. Home Assistant schickt der KI bei **jeder** Anfrage Anweisungen, Werkzeuge und die Liste der freigegebenen Entitäten mit, sodass schon *„Lampe an“* Tausende Tokens kostet.
+
+| Haushalt | Befehle pro Tag | Gesparte Zeit pro Tag | Gesparte Zeit pro Monat | Gesparte Tokens pro Tag | Gesparte Tokens pro Monat | Gesparte KI-Kosten pro Monat* |
+|---|---|---|---|---|---|---|
+| Klein (Wohnung, ~30 Entitäten) | 15 | ~45 s | ~23 min | ~75.000 | ~2,3 Mio. | ~0,20–3,40 $ |
+| Mittel (Haus, ~100 Entitäten) | 40 | ~2 min | ~1 h | ~200.000 | ~6 Mio. | ~0,60–9 $ |
+| Groß (Smart Home, 200+ Entitäten) | 100 | ~5 min | ~2,5 h | ~500.000 | ~15 Mio. | ~1,50–22,50 $ |
+
+**Das sind Schätzungen, keine Messungen.** Annahmen:
+
+- die Befehle in der Tabelle kennt LexiAssist (alles andere geht weiter an die KI);
+- ein KI-Agent braucht etwa **3 s** für die Antwort, LexiAssist unter 1 ms (Sprache-zu-Text und Text-zu-Sprache dauern in beiden Fällen gleich lang);
+- eine KI-Anfrage hat etwa **5.000 Eingabe-Tokens** — so viel melden Home-Assistant-Nutzer bei rund 100 freigegebenen Entitäten; weniger Entitäten heißt weniger Tokens, mehr Entitäten deutlich mehr;
+- *Kosten: **0,10–1,50 $ pro Million Eingabe-Tokens**, die übliche Spanne kleiner und mittlerer Cloud-Modelle im Jahr 2026 (ohne Ausgabe-Tokens). Preise ändern sich; prüfe deinen Anbieter. Mit einem lokalen Modell (Ollama, llama.cpp) sparst du statt Geld GPU-Zeit und Strom.
+
+Und jenseits der Zahlen: Lokale Befehle funktionieren auch, wenn Internet oder KI-Dienst ausfallen, und nichts, was du zu Hause sagst, verlässt dein Haus.
+
+---
+
 ## Was LexiAssist kann
 
 - **Befehls-Aliase je Domäne:** eigene gesprochene Verben für jeden Home-Assistant-Dienst, zum Beispiel:
@@ -88,7 +109,7 @@ Steht ein Satz **nicht** in deinem Lexikon (z. B. *„Wie weit ist der Mond entf
 LexiAssist meldet `MATCH_ALL`-Sprachunterstützung und volle Unicode-Normalisierung und funktioniert daher in **jeder Sprache**, die dein Whisper/STT und Piper/TTS beherrschen:
 
 - **Automatische Sprachwahl:** Beim Hinzufügen der Integration prüft LexiAssist die Sprache deiner **Assist-Pipeline (STT/TTS)** (sonst die Systemsprache von HA) und wählt das passende Sprachpaket vor.
-- **Mitgelieferte Startpakete:** **Slowakisch, Tschechisch, Polnisch, Deutsch, Ungarisch, Kroatisch und Englisch**, dazu **Eigenes / leeres Paket** für jede andere Sprache.
+- **Mitgelieferte Startpakete:** **Slowakisch, Tschechisch, Polnisch, Deutsch, Ungarisch, Kroatisch, Niederländisch, Italienisch, Französisch und Englisch**, dazu **Eigenes / leeres Paket** für jede andere Sprache. Jedes Paket enthält die alltäglichen Verben (Licht, Schalter, Schlösser, Rollläden, Sensorfragen), Füllwörter samt Artikeln (*de, het, een* · *il, la, l’* · *le, la, les, l’*) und Sprachantworten.
 - **Einfache Beiträge:** Alle Pakete liegen in `custom_components/lexi_assist/language_presets.json` — eine neue Sprache ist nur ein neuer JSON-Eintrag.
 
 ---
@@ -189,6 +210,8 @@ Klicke auf **+ Neue Entität**: In der Liste erscheint ein neuer Eintrag mit **n
 | Auslösephrasen | Temperatur im Schlafzimmer, wie warm ist es im Schlafzimmer | teplota v spálni, aká je teplota v spálni | teplota v ložnici, jaká je teplota v ložnici | temperatura w sypialni, jaka jest temperatura w sypialni | bedroom temperature, how warm is the bedroom |
 | Sprachantwort | Im Schlafzimmer sind es {state} Grad. | V spálni je {state} stupňov. | V ložnici je {state} stupňů. | W sypialni jest {state} stopni. | The bedroom is at {state} degrees. |
 
+LexiAssist setzt vor jede Phrase auch die Fragewörter aus **Befehle** (*wie ist die Temperatur im Schlafzimmer*). Eine Phrase, die schon eine Frage ist (sie beginnt mit einem Fragewort wie *wie* oder enthält *wie ist*), bekommt keines, sodass *wie ist wie ist die Temperatur* nie entsteht. Sind alle deine Phrasen ganze Fragen, entferne den Haken bei **Auch mit den Fragewörtern aus Befehle fragen**.
+
 Weitere Werkzeuge in diesem Bereich: Suche (*Entität oder Alias suchen*), **Sortieren**, der Modus-Filter und **Duplizieren** — kopiert eine Entität mit allen Einstellungen; wähle dann in der Kopie eine andere Entität in *Entity ID* und passe die Aliase an. Eine unveränderte Kopie zu speichern zeigt eine Duplikat-Warnung.
 
 ### Gruppenbefehle
@@ -260,6 +283,7 @@ Verben stehen im Imperativ und ändern sich nicht mit der Entität; den Fall tra
 
 - **Suche** in Phrase, Entität, Aktion und Antwort (Wörter in beliebiger Reihenfolge, ohne Akzente).
 - **Quellen**-Filter: alle, Entitäten, Gruppenbefehle oder Attribut-Befehle. **Nur Kollisionen** zeigt Phrasen, die auf mehr als ein Ziel zeigen — benenne eine davon um. Ein Klick auf **Index-Kollisionen** oben öffnet diesen Filter direkt.
+- **Ausschalten** neben einer Phrase markiert sie als unsinnig (z. B. falsche Wortstellung). Nach **Speichern & neu erstellen** erkennt LexiAssist sie nicht mehr und lässt sie im YAML weg. **Ausgeschaltet (N)** zeigt diese Phrasen; **Wiederherstellen** holt eine zurück.
 - **Sortieren** nach Phrase A–Z / Z–A, Entität, Aktion / Domäne, Treffertyp oder neueste / älteste zuerst (nach Erstellungszeit der Entität bzw. des Befehls).
 - Die Zeile unter der Leiste zeigt, wie viele Phrasen von wie vielen Treffern und insgesamt angezeigt werden; der Tabellenkopf bleibt beim Scrollen stehen.
 
@@ -340,7 +364,7 @@ LexiAssist bringt transparente PNG-Symbole in `custom_components/lexi_assist/bra
 ## Paketübersicht
 
 - **Modus:** sauberes HACS-Release (keine vorinstallierten Entitäten, automatische Sprachwahl)
-- **Startsprachen:** Slowakisch (`sk`), Tschechisch (`cs`), Polnisch (`pl`), Deutsch (`de`), Ungarisch (`hu`), Kroatisch (`hr`), Englisch (`en`) und Eigenes (`custom`)
+- **Startsprachen:** Slowakisch (`sk`), Tschechisch (`cs`), Polnisch (`pl`), Deutsch (`de`), Ungarisch (`hu`), Kroatisch (`hr`), Niederländisch (`nl`), Italienisch (`it`), Französisch (`fr`), Englisch (`en`) und Eigenes (`custom`)
 - **Vorinstallierte Befehlsgruppen:** 10
 - **Vorinstallierte Entitäten:** 0
 - **Kombinationen:** werden beim Speichern kompiliert (wenige ms in einem normalen Zuhause), sobald du Entitäten hinzufügst

@@ -27,6 +27,27 @@ Wbudowany asystent głosowy Home Assistant dobrze działa po angielsku, gdzie rz
 
 ---
 
+## Ile czasu i pieniędzy oszczędza
+
+W **trybie hybrydowym** LexiAssist obsługuje codzienne polecenia, które zna, a do agenta AI trafia tylko reszta. Każde polecenie obsłużone lokalnie oszczędza czas myślenia AI i tokeny jednego zapytania. Home Assistant wysyła do AI przy **każdym** zapytaniu instrukcje, narzędzia i listę udostępnionych encji, więc nawet *„włącz lampę”* kosztuje tysiące tokenów.
+
+| Gospodarstwo | Poleceń dziennie | Oszczędność czasu dziennie | Oszczędność czasu miesięcznie | Oszczędzone tokeny dziennie | Oszczędzone tokeny miesięcznie | Oszczędność na AI miesięcznie* |
+|---|---|---|---|---|---|---|
+| Małe (mieszkanie, ~30 encji) | 15 | ~45 s | ~23 min | ~75 000 | ~2,3 mln | ~0,20–3,40 $ |
+| Średnie (dom, ~100 encji) | 40 | ~2 min | ~1 h | ~200 000 | ~6 mln | ~0,60–9 $ |
+| Duże (inteligentny dom, 200+ encji) | 100 | ~5 min | ~2,5 h | ~500 000 | ~15 mln | ~1,50–22,50 $ |
+
+**To szacunki, nie pomiary.** Założenia:
+
+- polecenia w tabeli to te, które LexiAssist zna (pozostałe nadal trafiają do AI);
+- agent AI odpowiada w około **3 s**, LexiAssist poniżej 1 ms (zamiana mowy na tekst i tekstu na mowę trwa w obu przypadkach tyle samo);
+- jedno zapytanie do AI to około **5000 tokenów wejściowych** — tyle zgłaszają użytkownicy Home Assistant przy mniej więcej 100 udostępnionych encjach; mniej encji to mniej tokenów, więcej encji znacznie więcej;
+- *koszt: **0,10–1,50 $ za milion tokenów wejściowych**, typowy przedział małych i średnich modeli chmurowych w 2026 r. (bez tokenów wyjściowych). Ceny się zmieniają, sprawdź je u swojego dostawcy. Z modelem lokalnym (Ollama, llama.cpp) zamiast pieniędzy oszczędzasz czas GPU i prąd.
+
+Poza liczbami: lokalne polecenia działają także wtedy, gdy padnie internet lub usługa AI, a nic, co mówisz w domu, nie opuszcza domu.
+
+---
+
 ## Co robi LexiAssist
 
 - **Aliasy poleceń dla domen:** własne wypowiadane czasowniki dla dowolnej usługi Home Assistant, na przykład:
@@ -88,7 +109,7 @@ Jeśli zdania **nie ma** w twoim słowniku (np. *„Jak daleko jest Księżyc?�
 LexiAssist deklaruje obsługę `MATCH_ALL` i pełną normalizację Unicode, więc działa w **każdym języku**, który obsługuje twój Whisper/STT i Piper/TTS:
 
 - **Automatyczny wybór języka:** przy dodawaniu integracji LexiAssist sprawdza język twojej **Assist pipeline (STT/TTS)** (w przeciwnym razie język systemu HA) i wybiera pasujący pakiet językowy.
-- **Dołączone pakiety startowe:** **słowacki, czeski, polski, niemiecki, węgierski, chorwacki i angielski**, plus **Własny / pusty** dla każdego innego języka.
+- **Dołączone pakiety startowe:** **słowacki, czeski, polski, niemiecki, węgierski, chorwacki, niderlandzki, włoski, francuski i angielski**, plus **Własny / pusty** dla dowolnego innego języka. Każdy pakiet zawiera codzienne czasowniki (światła, przełączniki, zamki, rolety, pytania o czujniki), słowa wypełniające łącznie z rodzajnikami (*de, het, een* · *il, la, l’* · *le, la, les, l’*) i odpowiedzi głosowe.
 - **Łatwy wkład społeczności:** wszystkie pakiety są w `custom_components/lexi_assist/language_presets.json` — nowy język to tylko nowy wpis w JSON.
 
 ---
@@ -189,6 +210,8 @@ Kliknij **+ Nowa encja**: na liście pojawi się nowa pozycja oznaczona **nowa**
 | Frazy wyzwalające | temperatura w sypialni, jaka jest temperatura w sypialni | teplota v spálni, aká je teplota v spálni | teplota v ložnici, jaká je teplota v ložnici | Temperatur im Schlafzimmer, wie warm ist es im Schlafzimmer | bedroom temperature, how warm is the bedroom |
 | Odpowiedź głosowa | W sypialni jest {state} stopni. | V spálni je {state} stupňov. | V ložnici je {state} stupňů. | Im Schlafzimmer sind es {state} Grad. | The bedroom is at {state} degrees. |
 
+LexiAssist dodaje przed każdą frazą także pytania z sekcji **Polecenia** (*jaka jest temperatura w sypialni*). Fraza, która już jest pytaniem (zaczyna się od słowa pytającego, np. *jaka*, albo zawiera *jaka jest*), nie dostaje żadnego, więc *jaka jest jaka jest temperatura* nigdy nie powstanie. Jeśli wszystkie twoje frazy są całymi pytaniami, odznacz **Pytaj też pytaniami z sekcji Polecenia**.
+
 Inne narzędzia w tej sekcji: wyszukiwanie (*Szukaj encji lub aliasu*), **Sortuj**, filtr trybu i **Duplikuj** — kopiuje encję ze wszystkimi ustawieniami; w kopii wybierz potem inną encję w *Entity ID* i popraw aliasy. Zapisanie niezmienionej kopii pokaże ostrzeżenie o duplikacie.
 
 ### Polecenia grupowe
@@ -260,6 +283,7 @@ Przegląd wszystkich fraz wygenerowanych przez LexiAssist (fraza → encja → a
 
 - **Wyszukiwanie** szuka we frazie, encji, akcji i odpowiedzi (słowa w dowolnej kolejności, bez znaków diakrytycznych).
 - Filtr **źródła**: wszystko, encje, polecenia grupowe lub polecenia atrybutów. **Tylko kolizje** pokazuje frazy prowadzące do więcej niż jednego celu — zmień nazwę jednej z nich. Kliknięcie **Kolizje w indeksie** u góry otwiera ten filtr bezpośrednio.
+- **Wyłącz** przy frazie oznacza ją jako bezsensowną (np. zła kolejność słów lub *jaki jest temperatura*). Po **Zapisz i przebuduj** LexiAssist już jej nie rozpoznaje i pomija ją w YAML. **Wyłączone (N)** pokazuje te frazy; **Przywróć** przywraca frazę.
 - **Sortuj** według frazy A–Z / Z–A, encji, akcji / domeny, typu dopasowania albo od najnowszych / najstarszych (według tego, kiedy encja lub polecenie zostały utworzone).
 - Wiersz pod paskiem pokazuje, ile fraz jest wyświetlonych z ilu pasujących i z łącznej liczby; nagłówek tabeli zostaje na miejscu przy przewijaniu.
 
@@ -340,7 +364,7 @@ LexiAssist zawiera przezroczyste ikony PNG w `custom_components/lexi_assist/bran
 ## Podsumowanie pakietu
 
 - **Tryb:** czyste wydanie dla HACS (bez wstępnie dodanych encji, automatyczny wybór języka)
-- **Języki startowe:** słowacki (`sk`), czeski (`cs`), polski (`pl`), niemiecki (`de`), węgierski (`hu`), chorwacki (`hr`), angielski (`en`) oraz Własny (`custom`)
+- **Języki startowe:** słowacki (`sk`), czeski (`cs`), polski (`pl`), niemiecki (`de`), węgierski (`hu`), chorwacki (`hr`), niderlandzki (`nl`), włoski (`it`), francuski (`fr`), angielski (`en`) oraz Własny (`custom`)
 - **Wstępnie ustawione grupy poleceń:** 10
 - **Wstępnie dodane encje:** 0
 - **Kombinacje:** kompilowane przy zapisie (kilka ms w typowym domu), gdy tylko dodasz encje

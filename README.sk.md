@@ -27,6 +27,27 @@ Vstavaný hlasový asistent Home Assistant funguje dobre po anglicky, kde podsta
 
 ---
 
+## Koľko času a peňazí ušetrí
+
+V **hybridnom režime** LexiAssist vybaví bežné príkazy, ktoré pozná, a AI agentovi pošle len zvyšok. Každý príkaz vybavený lokálne ušetrí čas premýšľania AI aj tokeny jednej požiadavky. Home Assistant posiela AI pri **každej** požiadavke inštrukcie, nástroje a zoznam vystavených entít, takže aj *„zažni lampu“* stojí tisíce tokenov.
+
+| Domácnosť | Príkazov za deň | Ušetrený čas za deň | Ušetrený čas za mesiac | Ušetrené tokeny za deň | Ušetrené tokeny za mesiac | Ušetrené za AI za mesiac* |
+|---|---|---|---|---|---|---|
+| Malá (byt, ~30 entít) | 15 | ~45 s | ~23 min | ~75 000 | ~2,3 mil. | ~0,20–3,40 $ |
+| Stredná (dom, ~100 entít) | 40 | ~2 min | ~1 h | ~200 000 | ~6 mil. | ~0,60–9 $ |
+| Veľká (smart dom, 200+ entít) | 100 | ~5 min | ~2,5 h | ~500 000 | ~15 mil. | ~1,50–22,50 $ |
+
+**Sú to odhady, nie merania.** Predpoklady:
+
+- príkazy v tabuľke sú tie, ktoré LexiAssist pozná (ostatné idú naďalej do AI);
+- AI agent odpovedá približne **3 s**, LexiAssist pod 1 ms (prevod reči na text a text na reč trvá v oboch prípadoch rovnako);
+- jedna požiadavka na AI má okolo **5 000 vstupných tokenov** — toľko hlásia používatelia Home Assistant pri približne 100 vystavených entitách; menej entít znamená menej tokenov, viac entít oveľa viac;
+- *cena: **0,10–1,50 $ za milión vstupných tokenov**, bežné rozpätie malých a stredných cloudových modelov v roku 2026 (výstupné tokeny nezapočítané). Ceny sa menia, over si ich u svojho poskytovateľa. S lokálnym modelom (Ollama, llama.cpp) šetríš namiesto peňazí čas GPU a elektrinu.
+
+A mimo čísel: lokálne príkazy fungujú, aj keď vypadne internet alebo AI služba, a nič z toho, čo doma povieš, neodíde z domu.
+
+---
+
 ## Čo LexiAssist robí
 
 - **Aliasy príkazov pre domény:** vlastné vyslovené slovesá pre ľubovoľnú službu Home Assistant, napríklad:
@@ -88,7 +109,7 @@ Ak veta **nie je** v tvojom slovníku (napr. *„Aká je vzdialenosť k Mesiacu?
 LexiAssist deklaruje podporu `MATCH_ALL` a plnú Unicode normalizáciu, takže funguje v **každom jazyku**, ktorý zvládne tvoj Whisper/STT a Piper/TTS:
 
 - **Automatická voľba jazyka:** pri pridaní integrácie LexiAssist zistí jazyk tvojej **Assist pipeline (STT/TTS)** (inak systémový jazyk HA) a predvyberie zodpovedajúci jazykový balík.
-- **Pribalené štartovacie balíky:** **slovenčina, čeština, poľština, nemčina, maďarčina, chorvátčina a angličtina**, plus **Vlastný / prázdny** pre ľubovoľný iný jazyk.
+- **Pribalené štartovacie balíky:** **slovenčina, čeština, poľština, nemčina, maďarčina, chorvátčina, holandčina, taliančina, francúzština a angličtina**, plus **Vlastný / prázdny** pre ľubovoľný iný jazyk. Každý balík má bežné slovesá (svetlá, vypínače, zámky, rolety, otázky na senzory), výplňové slová vrátane členov (*de, het, een* · *il, la, l’* · *le, la, les, l’*) a hlasové odpovede.
 - **Jednoduché príspevky:** všetky balíky sú v `custom_components/lexi_assist/language_presets.json` — nový jazyk je len nový záznam v JSON.
 
 ---
@@ -189,6 +210,8 @@ Klikni na **+ Nová entita**: v zozname sa objaví nová položka označená **n
 | Spúšťacie frázy | teplota v spálni, aká je teplota v spálni | teplota v ložnici, jaká je teplota v ložnici | temperatura w sypialni, jaka jest temperatura w sypialni | Temperatur im Schlafzimmer, wie warm ist es im Schlafzimmer | bedroom temperature, how warm is the bedroom |
 | Hlasová odpoveď | V spálni je {state} stupňov. | V ložnici je {state} stupňů. | W sypialni jest {state} stopni. | Im Schlafzimmer sind es {state} Grad. | The bedroom is at {state} degrees. |
 
+LexiAssist pred každú frázu pridá aj otázky zo sekcie **Príkazy** (*aká je teplota v spálni*). Fráza, ktorá už je otázkou (začína otázkovým slovom ako *aká* alebo obsahuje *aká je*), nedostane žiadnu, takže *aká je aká je teplota* nikdy nevznikne. Ak sú všetky tvoje frázy celé otázky, odškrtni **Pýtať sa aj otázkami zo sekcie Príkazy**.
+
 Ďalšie nástroje v tejto sekcii: hľadanie (*Hľadať entitu alebo alias*), **Zoradiť**, filter režimu a **Duplikovať** — skopíruje entitu so všetkými nastaveniami; v kópii potom vyber inú entitu v *Entity ID* a uprav aliasy. Uloženie nezmenenej kópie ukáže upozornenie na duplicitu.
 
 ### Skupinové príkazy
@@ -260,6 +283,7 @@ Prehľad všetkých fráz, ktoré LexiAssist vygeneroval (fráza → entita → 
 
 - **Hľadanie** hľadá vo fráze, entite, akcii a odpovedi (slová v ľubovoľnom poradí, bez diakritiky).
 - Filter **zdroja**: všetko, entity, skupinové príkazy alebo príkazy atribútov. **Len kolízie** ukáže frázy, ktoré vedú na viac cieľov — jednu z nich premenuj. Klik na **Kolízie v indexe** hore otvorí tento filter priamo.
+- **Vypnúť** pri fráze ju označí ako nezmyselnú (napr. zlý slovosled alebo *aký je teplota*). Po **Uložiť a prebudovať** ju LexiAssist už nerozpozná a nie je ani v YAML. **Vypnuté (N)** ukáže tieto frázy; **Obnoviť** frázu vráti.
 - **Zoradiť** podľa frázy A–Z / Z–A, entity, akcie / domény, typu zhody alebo od najnovších / najstarších (podľa toho, kedy bola entita či príkaz vytvorená).
 - Riadok pod lištou ukazuje, koľko fráz je zobrazených z koľkých nájdených a z celkového počtu; hlavička tabuľky pri posúvaní zostáva na mieste.
 
@@ -340,7 +364,7 @@ LexiAssist obsahuje priehľadné PNG ikony v `custom_components/lexi_assist/bran
 ## Zhrnutie balíka
 
 - **Režim:** čisté vydanie pre HACS (žiadne prednastavené entity, automatická voľba jazyka)
-- **Štartovacie jazyky:** slovenčina (`sk`), čeština (`cs`), poľština (`pl`), nemčina (`de`), maďarčina (`hu`), chorvátčina (`hr`), angličtina (`en`) a Vlastný (`custom`)
+- **Štartovacie jazyky:** slovenčina (`sk`), čeština (`cs`), poľština (`pl`), nemčina (`de`), maďarčina (`hu`), chorvátčina (`hr`), holandčina (`nl`), taliančina (`it`), francúzština (`fr`), angličtina (`en`) a Vlastný (`custom`)
 - **Prednastavené skupiny príkazov:** 10
 - **Prednastavené entity:** 0
 - **Kombinácie:** skompilujú sa pri uložení (pár ms pre bežnú domácnosť), hneď ako pridáš entity

@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.5
+
+### New
+- **Starter packs for Dutch, Italian and French.** Everyday verbs for lights, switches, locks, covers and sensor questions, filler words including articles (*de, het, een* · *il, lo, la, l’* · *le, la, les, l’*) and voice replies. They are offered in the setup dialog and picked automatically when your Assist pipeline uses one of these languages. The Dutch pack also understands separable verbs: *zet de keukenlamp aan*, *doe het rolluik dicht*, *doe de voordeur op slot*.
+- **Switch off nonsensical phrases in Combinations.** Each phrase has a **Switch off** button (wrong word order, wrong gender and so on). After **Save & Rebuild** LexiAssist no longer recognizes it and leaves it out of the automations YAML. The **Switched off (N)** filter lists these phrases, and **Restore** brings one back. Switching off a phrase also removes its collision.
+- **README: How much time and money it saves.** An estimate table for small, medium and large homes, with the assumptions behind it.
+
+### Fixes
+- **No more doubled questions for passive sensors.** A sensor phrase that is already a question (*aká je teplota na dvore*) no longer gets the query verbs from Commands put in front of it, so phrases like *aká je aká je teplota na dvore* are no longer created. The passive entity editor has a new switch, **Also ask with the query verbs from Commands**, for sensors whose phrases are all whole questions.
+- Number suffixes: duplicates removed; added *degré* and *grado*.
+
 ## 1.3.4
 
 ### New

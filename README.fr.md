@@ -27,6 +27,27 @@ L’assistant vocal intégré de Home Assistant fonctionne bien en anglais, où 
 
 ---
 
+## Combien de temps et d’argent il fait gagner
+
+En **mode hybride**, LexiAssist traite les commandes du quotidien qu’il connaît ; seul le reste part vers votre agent IA. Chaque commande traitée en local économise le temps de réflexion de l’IA et les tokens d’une requête. Home Assistant envoie à l’IA, à **chaque** requête, les instructions, les outils et la liste des entités exposées : même *« allume la lampe »* coûte des milliers de tokens.
+
+| Foyer | Commandes par jour | Temps gagné par jour | Temps gagné par mois | Tokens économisés par jour | Tokens économisés par mois | Coût IA économisé par mois* |
+|---|---|---|---|---|---|---|
+| Petit (appartement, ~30 entités) | 15 | ~45 s | ~23 min | ~75 000 | ~2,3 M | ~0,20–3,40 $ |
+| Moyen (maison, ~100 entités) | 40 | ~2 min | ~1 h | ~200 000 | ~6 M | ~0,60–9 $ |
+| Grand (maison connectée, 200+ entités) | 100 | ~5 min | ~2,5 h | ~500 000 | ~15 M | ~1,50–22,50 $ |
+
+**Ce sont des estimations, pas des mesures.** Hypothèses :
+
+- les commandes du tableau sont connues de LexiAssist (les autres vont toujours à l’IA) ;
+- un agent IA met environ **3 s** à répondre, LexiAssist moins de 1 ms (la reconnaissance et la synthèse vocales prennent le même temps dans les deux cas) ;
+- une requête IA compte environ **5 000 tokens d’entrée** — ce que signalent les utilisateurs de Home Assistant avec une centaine d’entités exposées ; moins d’entités, moins de tokens, plus d’entités, beaucoup plus ;
+- *coût : **0,10–1,50 $ par million de tokens d’entrée**, la fourchette courante des petits et moyens modèles cloud en 2026 (tokens de sortie non comptés). Les prix changent : vérifiez chez votre fournisseur. Avec un modèle local (Ollama, llama.cpp), vous économisez du temps GPU et de l’électricité plutôt que de l’argent.
+
+Au-delà des chiffres : les commandes locales fonctionnent même quand internet ou le service IA tombe, et rien de ce que vous dites chez vous ne quitte la maison.
+
+---
+
 ## Ce que fait LexiAssist
 
 - **Alias de commandes par domaine :** vos propres verbes pour n’importe quel service Home Assistant, par exemple :
@@ -88,7 +109,7 @@ Si une phrase **n’est pas** dans votre lexique (p. ex. *« À quelle distance 
 LexiAssist déclare la prise en charge `MATCH_ALL` et une normalisation Unicode complète ; il fonctionne donc dans **toute langue** gérée par votre Whisper/STT et Piper/TTS :
 
 - **Choix automatique de la langue :** à l’ajout de l’intégration, LexiAssist regarde la langue de votre **pipeline Assist (STT/TTS)** (sinon la langue système de HA) et présélectionne le pack linguistique correspondant.
-- **Packs de départ fournis :** **slovaque, tchèque, polonais, allemand, hongrois, croate et anglais**, plus **Personnalisé / vide** pour toute autre langue — y compris le français. Partez de *Custom / Empty Starter* et saisissez vous-même les verbes et les mots de remplissage (*le, la, les, l’, s’il te plaît*).
+- **Packs de départ fournis :** **slovaque, tchèque, polonais, allemand, hongrois, croate, néerlandais, italien, français et anglais**, plus **Personnalisé / vide** pour toute autre langue. Chaque pack contient les verbes du quotidien (lumières, interrupteurs, serrures, volets, questions aux capteurs), des mots de remplissage y compris les articles (*de, het, een* · *il, la, l’* · *le, la, les, l’*) et des réponses vocales.
 - **Contributions faciles :** tous les packs sont dans `custom_components/lexi_assist/language_presets.json` — une nouvelle langue n’est qu’une nouvelle entrée JSON.
 
 ---
@@ -189,6 +210,8 @@ Cliquez sur **+ Nouvelle entité** : un nouvel élément marqué **nouvelle** ap
 | Phrases déclencheuses | température de la chambre, quelle est la température de la chambre | teplota v spálni, aká je teplota v spálni | teplota v ložnici, jaká je teplota v ložnici | temperatura w sypialni, jaka jest temperatura w sypialni | Temperatur im Schlafzimmer, wie warm ist es im Schlafzimmer | bedroom temperature, how warm is the bedroom |
 | Réponse vocale | Il fait {state} degrés dans la chambre. | V spálni je {state} stupňov. | V ložnici je {state} stupňů. | W sypialni jest {state} stopni. | Im Schlafzimmer sind es {state} Grad. | The bedroom is at {state} degrees. |
 
+LexiAssist place aussi devant chaque phrase les questions de **Commandes** (*quelle est la température de la chambre*). Une phrase qui est déjà une question (elle commence par un mot interrogatif comme *quelle* ou contient *quelle est*) n’en reçoit aucune : *quelle est quelle est la température* n’est jamais créée. Si toutes vos phrases sont des questions complètes, décochez **Interroger aussi avec les questions de Commandes**.
+
 Autres outils de cette section : recherche (*Chercher une entité ou un alias*), **Trier par**, le filtre de mode et **Dupliquer** — copie une entité avec tous ses réglages ; dans la copie, choisissez ensuite une autre entité dans *Entity ID* et adaptez les alias. Enregistrer une copie inchangée affiche un avertissement de doublon.
 
 ### Commandes de groupe
@@ -260,6 +283,7 @@ Vue d’ensemble de toutes les phrases générées par LexiAssist (phrase → en
 
 - **Recherche** dans la phrase, l’entité, l’action et la réponse (mots dans n’importe quel ordre, sans accents).
 - Filtre de **source** : tout, entités, commandes de groupe ou commandes d’attribut. **Collisions uniquement** affiche les phrases qui mènent à plus d’une cible — renommez-en une. Un clic sur **Collisions d'index** en haut ouvre directement ce filtre.
+- **Désactiver** à côté d’une phrase la marque comme absurde (par ex. un mauvais ordre des mots). Après **Enregistrer et reconstruire**, LexiAssist ne la reconnaît plus et l’exclut du YAML. **Désactivées (N)** liste ces phrases ; **Restaurer** en rétablit une.
 - **Trier par** phrase A–Z / Z–A, entité, action / domaine, type de correspondance, ou plus récentes / plus anciennes (selon la date de création de l’entité ou de la commande).
 - La ligne sous la barre indique combien de phrases sont affichées sur combien de résultats et au total ; l’en-tête du tableau reste en place pendant le défilement.
 
@@ -340,7 +364,7 @@ LexiAssist fournit des icônes PNG transparentes dans `custom_components/lexi_as
 ## Résumé du paquet
 
 - **Mode :** version HACS propre (aucune entité préchargée, choix automatique de la langue)
-- **Langues de départ :** slovaque (`sk`), tchèque (`cs`), polonais (`pl`), allemand (`de`), hongrois (`hu`), croate (`hr`), anglais (`en`) et Personnalisé (`custom`)
+- **Langues de départ :** slovaque (`sk`), tchèque (`cs`), polonais (`pl`), allemand (`de`), hongrois (`hu`), croate (`hr`), néerlandais (`nl`), italien (`it`), français (`fr`), anglais (`en`) et Personnalisé (`custom`)
 - **Groupes de commandes préréglés :** 10
 - **Entités préchargées :** 0
 - **Combinaisons :** compilées à l’enregistrement (quelques ms dans une maison normale), dès que vous ajoutez des entités
