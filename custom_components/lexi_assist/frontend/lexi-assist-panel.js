@@ -1275,6 +1275,7 @@ class LexiAssistPanel extends HTMLElement {
           color: inherit; border-radius: 6px; padding: 6px 10px; cursor: pointer; font-size: 14px;
         }
         .title { font-size: 18px; font-weight: 700; margin: 0; }
+        .title .ver { font-size: 11px; font-weight: 500; margin-left: 8px; color: var(--secondary-text-color, #64748b); vertical-align: middle; }
         .meta { font-size: 12px; color: var(--secondary-text-color, #64748b); margin-top: 2px; }
         .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
         .btn {
@@ -1446,7 +1447,7 @@ class LexiAssistPanel extends HTMLElement {
           ${this._narrow ? '<button class="menu-btn" id="haMenuBtn">☰</button>' : ""}
           <img src="/lexi_assist_static/icon.png" alt="LexiAssist" style="width:32px;height:32px;border-radius:8px;flex-shrink:0;" onerror="this.style.display='none'" />
           <div>
-            <h1 class="title">LexiAssist Voice Lexicon</h1>
+            <h1 class="title">LexiAssist Voice Lexicon${_ver ? '<span class="ver">v' + this._escapeHtml(_ver) + "</span>" : ""}</h1>
             <div class="meta">${this._escapeHtml(this._t("top.connected", { count: liveEntities.length }))}</div>
             ${this._renderDictBar()}
           </div>
