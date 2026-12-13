@@ -2,7 +2,8 @@
 // the REAL Python engine (lexicon_engine.py / language_presets.py running in Pyodide).
 {
 const PYODIDE = "https://cdn.jsdelivr.net/pyodide/v0.27.2/full/";
-const WS_KEY = "lexi-sandbox-workspace-v1";
+const WS_KEY = "lexi-sandbox-library-v2"; // 1.4: {meta, workspaces}
+const WS_KEY_V1 = "lexi-sandbox-workspace-v1"; // <= 1.3: one workspace, read once
 const ST_KEY = "lexi-sandbox-states-v1";
 const VOICE_KEY = "lexi-sandbox-voice-lang";
 let VOICE_LANG = (() => { try { return localStorage.getItem(VOICE_KEY) || "sk"; } catch { return "sk"; } })();
@@ -168,7 +169,7 @@ const ready = (async () => {
   }));
   py.runPython("import sys\nsys.path.insert(0, '/lexi')\nimport bridge");
   const bridge = py.pyimport("bridge");
-  const ws = bridge.init(store.get(WS_KEY) || "", VOICE_LANG);
+  const ws = bridge.init(store.get(WS_KEY) || store.get(WS_KEY_V1) || "", VOICE_LANG);
   store.set(WS_KEY, ws);
   engineStatus.textContent = `Engine: Python pripravený (${Math.round(performance.now() - t0)} ms)`;
   engineStatus.classList.add("ok");
