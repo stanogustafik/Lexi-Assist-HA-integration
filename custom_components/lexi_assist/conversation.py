@@ -13,7 +13,6 @@ from homeassistant.helpers import intent
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN
-from .lexicon_engine import LexiconEngine
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -47,11 +46,16 @@ class LexiAssistConversationEntity(conversation.ConversationEntity):
         self, user_input: conversation.ConversationInput
     ) -> conversation.ConversationResult:
         """Process active commands and passive sensor queries locally in <1ms."""
-        runtime = self.hass.data[DOMAIN]
-        engine: LexiconEngine = runtime["engine"]
-        settings = engine.workspace.get("settings", {})
-
-        result = engine.match(user_input.text)
+        library = self.hass.data[DOMAIN]["library"]
+        # One active dictionary per language; a single active dictionary answers every language.
+        _did, engine = library.engine_for_language(user_input.language)
+        if engine is None:
+            # No dictionary for this language: hand the request to the AI agent.
+            settings = library.workspace().get("settings", {})
+            result: dict = {"matched": False}
+        else:
+            settings = engine.workspace.get("settings", {})
+            result = engine.match(user_input.text)
 
         if result.get("matched"):
             entry_info = result["entry"]
@@ -110,7 +114,7 @@ class LexiAssistConversationEntity(conversation.ConversationEntity):
                 conversation_id=user_input.conversation_id,
             )
 
-        fallback_agent = settings.get("fallbackAgentId") or self.entry.options.get(
+        fallback_agent = library.fallback_agent_id or self.entry.options.get(
             "fallback_agent_id", ""
         )
         if fallback_agent and fallback_agent != self.entity_id:

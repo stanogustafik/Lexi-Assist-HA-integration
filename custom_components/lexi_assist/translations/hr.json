@@ -20,9 +20,16 @@
       "init": {
         "title": "Opcije LexiAssist",
         "data": {
-          "fallback_agent_id": "Neobavezni rezervni AI agent za razgovor (entity_id)"
+          "fallback_agent_id": "Neobavezni rezervni AI agent za razgovor (entity_id)",
+          "active_dictionaries": "Aktivni rječnici (jedan po jeziku)"
+        },
+        "data_description": {
+          "active_dictionaries": "Svaki jezik ima najviše jedan aktivni rječnik; on odgovara na glasovne naredbe na tom jeziku."
         }
       }
+    },
+    "error": {
+      "one_per_language": "Odaberi najviše jedan rječnik po jeziku."
     }
   }
 }

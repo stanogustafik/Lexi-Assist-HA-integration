@@ -20,9 +20,16 @@
       "init": {
         "title": "LexiAssist-Optionen",
         "data": {
-          "fallback_agent_id": "Optionaler KI-Fallback-Konversationsagent (entity_id)"
+          "fallback_agent_id": "Optionaler KI-Fallback-Konversationsagent (entity_id)",
+          "active_dictionaries": "Aktive Wörterbücher (eines pro Sprache)"
+        },
+        "data_description": {
+          "active_dictionaries": "Jede Sprache hat höchstens ein aktives Wörterbuch; es beantwortet Sprachbefehle in dieser Sprache."
         }
       }
+    },
+    "error": {
+      "one_per_language": "Wähle höchstens ein Wörterbuch pro Sprache."
     }
   }
 }

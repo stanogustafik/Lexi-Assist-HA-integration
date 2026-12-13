@@ -20,9 +20,16 @@
       "init": {
         "title": "Параметры LexiAssist",
         "data": {
-          "fallback_agent_id": "Необязательный резервный ИИ-агент (entity_id)"
+          "fallback_agent_id": "Необязательный резервный ИИ-агент (entity_id)",
+          "active_dictionaries": "Активные словари (один на язык)"
+        },
+        "data_description": {
+          "active_dictionaries": "У каждого языка не больше одного активного словаря; он отвечает на голосовые команды на этом языке."
         }
       }
+    },
+    "error": {
+      "one_per_language": "Выберите не больше одного словаря для каждого языка."
     }
   }
 }

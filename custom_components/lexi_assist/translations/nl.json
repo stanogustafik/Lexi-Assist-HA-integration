@@ -20,9 +20,16 @@
       "init": {
         "title": "LexiAssist-opties",
         "data": {
-          "fallback_agent_id": "Optionele AI-fallbackagent (entity_id)"
+          "fallback_agent_id": "Optionele AI-fallbackagent (entity_id)",
+          "active_dictionaries": "Actieve woordenboeken (één per taal)"
+        },
+        "data_description": {
+          "active_dictionaries": "Elke taal heeft hoogstens één actief woordenboek; dat beantwoordt spraakcommando’s in die taal."
         }
       }
+    },
+    "error": {
+      "one_per_language": "Kies hoogstens één woordenboek per taal."
     }
   }
 }

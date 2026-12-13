@@ -20,9 +20,16 @@
       "init": {
         "title": "LexiAssist Options",
         "data": {
-          "fallback_agent_id": "Optional fallback AI conversation agent entity_id"
+          "fallback_agent_id": "Optional fallback AI conversation agent entity_id",
+          "active_dictionaries": "Active dictionaries (one per language)"
+        },
+        "data_description": {
+          "active_dictionaries": "Each language has at most one active dictionary; it answers voice commands in that language."
         }
       }
+    },
+    "error": {
+      "one_per_language": "Choose at most one dictionary per language."
     }
   }
 }

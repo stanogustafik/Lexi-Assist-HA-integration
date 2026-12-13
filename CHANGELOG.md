@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.4.0b1 (beta)
+
+Beta release: HACS shows it only when *Show beta versions* is on for LexiAssist. The stable 1.3.x line continues.
+
+### New
+- **Several named dictionaries.** Create, duplicate, rename, delete, export and import dictionaries in the new **Dictionaries…** window (button under the panel title); the selector next to it switches the opened dictionary. Each dictionary has its own language, entities, groups, attribute commands, commands and filler words. The fallback AI agent and the panel language are shared.
+- **One active dictionary per language.** A voice command is answered by the active dictionary of its language; a language without an active dictionary goes straight to the fallback AI agent. With only one active dictionary, it answers every language, as before.
+- **New dictionary: language first.** You choose the language (default: your Assist language) and the start: the starter pack of that language, an empty dictionary, or a copy of the opened one. A copy into another language keeps the entities and loads that language's verbs and replies.
+- **Home Assistant language changed?** When Assist speaks a language with no active dictionary (e.g. you switched from Slovak to Czech), a banner offers to activate a dictionary in that language, duplicate the opened one into it, create a new one, or ignore it.
+- **Live tester in any dictionary**, active or not, without changing what answers voice commands.
+- **Configure** (Settings → Devices & services → LexiAssist) lists the dictionaries; tick the active one for each language.
+- Automations YAML contains the phrases of every active dictionary.
+
+### Upgrading
+- Nothing is converted: your current workspace becomes your first dictionary (named after its language, e.g. *Môj slovník*, *My dictionary*; active) and keeps its storage file, so going back to 1.3.x still works. Other dictionaries are stored in `.storage/lexi_assist_dict_*`, the list in `.storage/lexi_assist_library`.
+
 ## 1.3.5
 
 ### New

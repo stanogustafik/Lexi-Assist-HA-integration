@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 import voluptuous as vol
 
@@ -14,9 +13,14 @@ from homeassistant.helpers import (
     entity_registry as er,
 )
 
-from .const import AUTOMATIONS_FILENAME, DOMAIN
-from .language_presets import apply_language_pack_to_workspace, load_language_presets
-from .lexicon_engine import LexiconEngine, migrate_workspace
+from .const import DOMAIN
+from .language_presets import (
+    apply_language_pack_to_workspace,
+    async_detect_assistant_language,
+    load_language_presets,
+)
+from .lexicon_engine import LexiconEngine
+from .storage import async_persist, get_library
 
 
 def async_register_websocket_commands(hass: HomeAssistant) -> None:
@@ -26,11 +30,26 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_apply_language_pack)
     websocket_api.async_register_command(hass, ws_test_phrase)
     websocket_api.async_register_command(hass, ws_get_combinations)
+    websocket_api.async_register_command(hass, ws_dictionaries)
 
 
-def _write_automations_file(config_dir: str, yaml_content: str) -> None:
-    target = Path(config_dir) / AUTOMATIONS_FILENAME
-    target.write_text(yaml_content, encoding="utf-8")
+def _stats(engine: LexiconEngine) -> dict[str, Any]:
+    return {
+        "phrase_count": engine.phrase_count,
+        "collision_count": len(engine.collisions),
+        "collisions": engine.collisions[:25],
+        "build_time_ms": engine.build_time_ms,
+    }
+
+
+def _dictionaries_payload(hass: HomeAssistant) -> dict[str, Any]:
+    lib = get_library(hass)
+    detected = hass.data[DOMAIN].get("detected_language", {})
+    return {
+        "dictionaries": lib.list(),
+        "editing_id": lib.editing_id,
+        "language_warning": lib.language_warning(detected.get("raw_code") or detected.get("base_code")),
+    }
 
 
 def _collect_live_ha_entities(hass: HomeAssistant) -> tuple[list[dict[str, Any]], list[str]]:
@@ -73,34 +92,32 @@ def _collect_live_ha_entities(hass: HomeAssistant) -> tuple[list[dict[str, Any]]
 
 
 @websocket_api.websocket_command({vol.Required("type"): "lexi_assist/get_workspace"})
-@callback
-def ws_get_workspace(
+@websocket_api.async_response
+async def ws_get_workspace(
     hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Return workspace, compiled stats, and all live entities from this Home Assistant installation."""
+    """Return the opened dictionary, its stats, the dictionary list and all live HA entities."""
     runtime = hass.data[DOMAIN]
-    engine: LexiconEngine = runtime["engine"]
+    # Home Assistant's language may have changed since start (e.g. SK -> CS): detect again.
+    runtime["detected_language"] = await async_detect_assistant_language(hass)
+    lib = get_library(hass)
+    engine = lib.engine()
     ha_entities, conversation_agents = _collect_live_ha_entities(hass)
     available_languages = [
         {"code": p["code"], "label": p["label"]} for p in load_language_presets()
     ]
-
     connection.send_result(
         msg["id"],
         {
-            "workspace": engine.workspace,
-            "stats": {
-                "phrase_count": engine.phrase_count,
-                "collision_count": len(engine.collisions),
-                "collisions": engine.collisions[:25],
-                "build_time_ms": engine.build_time_ms,
-            },
+            "workspace": lib.workspace(),
+            "stats": _stats(engine),
             "ha_entities": ha_entities,
             "conversation_agents": conversation_agents,
             "available_languages": available_languages,
             "detected_language": runtime.get("detected_language", {}),
+            **_dictionaries_payload(hass),
         },
     )
 
@@ -109,6 +126,7 @@ def ws_get_workspace(
     {
         vol.Required("type"): "lexi_assist/save_workspace",
         vol.Required("workspace"): dict,
+        vol.Optional("dictionary_id"): str,
     }
 )
 @websocket_api.async_response
@@ -117,34 +135,16 @@ async def ws_save_workspace(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Persist workspace, hot-rebuild O(1) index, and refresh lexi_assist_automations.yaml."""
-    runtime = hass.data[DOMAIN]
-    engine: LexiconEngine = runtime["engine"]
-    store = runtime["store"]
-    new_workspace = msg["workspace"]
-    new_workspace.setdefault("attributeCommands", [])
-    # A panel from an older cached version may still send set commands: convert them.
-    migrate_workspace(new_workspace)
-
-    engine.rebuild(new_workspace)
-    await store.async_save(new_workspace)
-
-    yaml_content = engine.render_automations_yaml()
-    await hass.async_add_executor_job(
-        _write_automations_file, hass.config.config_dir, yaml_content
-    )
-
+    """Persist the opened dictionary, rebuild its index and refresh lexi_assist_automations.yaml."""
+    lib = get_library(hass)
+    did = msg.get("dictionary_id") or lib.editing_id
+    if did not in lib.workspaces:
+        connection.send_error(msg["id"], "not_found", f"Dictionary {did} does not exist")
+        return
+    engine = lib.save(did, msg["workspace"])
+    await async_persist(hass)
     connection.send_result(
-        msg["id"],
-        {
-            "saved": True,
-            "stats": {
-                "phrase_count": engine.phrase_count,
-                "collision_count": len(engine.collisions),
-                "collisions": engine.collisions[:25],
-                "build_time_ms": engine.build_time_ms,
-            },
-        },
+        msg["id"], {"saved": True, "stats": _stats(engine), **_dictionaries_payload(hass)}
     )
 
 
@@ -162,34 +162,17 @@ async def ws_apply_language_pack(
     msg: dict[str, Any],
 ) -> None:
     """Load a bundled starter language pack (commands, fillers, system replies) while preserving all entities."""
-    runtime = hass.data[DOMAIN]
-    engine: LexiconEngine = runtime["engine"]
-    store = runtime["store"]
-
+    lib = get_library(hass)
     updated_ws = apply_language_pack_to_workspace(
-        engine.workspace,
+        lib.workspace(),
         msg["language_code"],
         bool(msg.get("replace_actions", True)),
     )
-    engine.rebuild(updated_ws)
-    await store.async_save(updated_ws)
-
-    yaml_content = engine.render_automations_yaml()
-    await hass.async_add_executor_job(
-        _write_automations_file, hass.config.config_dir, yaml_content
-    )
-
+    engine = lib.save(lib.editing_id, updated_ws)
+    await async_persist(hass)
     connection.send_result(
         msg["id"],
-        {
-            "workspace": updated_ws,
-            "stats": {
-                "phrase_count": engine.phrase_count,
-                "collision_count": len(engine.collisions),
-                "collisions": engine.collisions[:25],
-                "build_time_ms": engine.build_time_ms,
-            },
-        },
+        {"workspace": lib.workspace(), "stats": _stats(engine), **_dictionaries_payload(hass)},
     )
 
 
@@ -212,8 +195,7 @@ def ws_get_combinations(
     msg: dict[str, Any],
 ) -> None:
     """Return a searched / sorted page of phrase combinations (and the automations YAML)."""
-    runtime = hass.data[DOMAIN]
-    engine: LexiconEngine = runtime["engine"]
+    engine = get_library(hass).engine()
     result = engine.list_combinations(
         query=msg["query"],
         sort=msg["sort"],
@@ -232,6 +214,7 @@ def ws_get_combinations(
         vol.Required("type"): "lexi_assist/test_phrase",
         vol.Required("text"): str,
         vol.Optional("execute", default=False): bool,
+        vol.Optional("dictionary_id"): str,
     }
 )
 @websocket_api.async_response
@@ -240,10 +223,17 @@ async def ws_test_phrase(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Test a spoken phrase live on this HA server, reading real sensor states and optionally executing."""
-    runtime = hass.data[DOMAIN]
-    engine: LexiconEngine = runtime["engine"]
-    result = engine.match(msg["text"])
+    """Test a spoken phrase live on this HA server, reading real sensor states and optionally executing.
+
+    Any dictionary can be tested, active or not (default: the opened one).
+    """
+    lib = get_library(hass)
+    did = msg.get("dictionary_id") or lib.editing_id
+    if did not in lib.workspaces:
+        connection.send_error(msg["id"], "not_found", f"Dictionary {did} does not exist")
+        return
+    result = lib.engine(did).match(msg["text"])
+    result["dictionary_id"] = did
 
     if result.get("matched"):
         entry = result["entry"]
@@ -285,3 +275,71 @@ async def ws_test_phrase(
                 result["executed"] = True
 
     connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "lexi_assist/dictionaries",
+        vol.Required("action"): vol.In(
+            ["list", "create", "rename", "delete", "activate", "deactivate", "open", "export", "ignore_language"]
+        ),
+        vol.Optional("dictionary_id"): str,
+        vol.Optional("name"): str,
+        vol.Optional("language"): str,
+        vol.Optional("mode", default="pack"): vol.In(["pack", "empty", "duplicate", "import"]),
+        vol.Optional("source_id"): str,
+        vol.Optional("workspace"): dict,
+        vol.Optional("open", default=True): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_dictionaries(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Manage named dictionaries: one active dictionary per language answers voice commands."""
+    lib = get_library(hass)
+    action = msg["action"]
+    did = msg.get("dictionary_id") or ""
+    extra: dict[str, Any] = {}
+    try:
+        if action == "create":
+            new_id = lib.create(
+                msg.get("name", ""),
+                msg.get("language") or "",
+                mode=msg["mode"],
+                source_id=msg.get("source_id"),
+                workspace=msg.get("workspace"),
+            )
+            if msg.get("open", True):
+                lib.open(new_id)
+            extra["dictionary_id"] = new_id
+        elif action == "rename":
+            lib.rename(did, msg.get("name", ""))
+        elif action == "delete":
+            lib.delete(did)
+        elif action in ("activate", "deactivate"):
+            lib.set_active(did, action == "activate")
+        elif action == "open":
+            lib.open(did)
+        elif action == "ignore_language":
+            lib.ignore_language(msg.get("language") or "")
+        elif action == "export":
+            info = lib.info(did or lib.editing_id)
+            if info is None:
+                raise KeyError(did)
+            extra["export"] = {
+                "lexiAssistDictionary": 1,
+                "name": info["name"],
+                "language": info["language"],
+                "workspace": lib.workspaces[info["id"]],
+            }
+    except KeyError:
+        connection.send_error(msg["id"], "not_found", f"Dictionary {did} does not exist")
+        return
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+        return
+    await async_persist(hass, write_yaml=action in ("create", "delete", "activate", "deactivate"))
+    connection.send_result(msg["id"], {**_dictionaries_payload(hass), **extra})

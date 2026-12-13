@@ -20,9 +20,16 @@
       "init": {
         "title": "Параметри LexiAssist",
         "data": {
-          "fallback_agent_id": "Необов'язковий резервний ШІ-агент (entity_id)"
+          "fallback_agent_id": "Необов'язковий резервний ШІ-агент (entity_id)",
+          "active_dictionaries": "Активні словники (один на мову)"
+        },
+        "data_description": {
+          "active_dictionaries": "Кожна мова має щонайбільше один активний словник; він відповідає на голосові команди цією мовою."
         }
       }
+    },
+    "error": {
+      "one_per_language": "Виберіть щонайбільше один словник для кожної мови."
     }
   }
 }

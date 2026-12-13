@@ -20,9 +20,16 @@
       "init": {
         "title": "Options LexiAssist",
         "data": {
-          "fallback_agent_id": "Agent de conversation IA de repli facultatif (entity_id)"
+          "fallback_agent_id": "Agent de conversation IA de repli facultatif (entity_id)",
+          "active_dictionaries": "Dictionnaires actifs (un par langue)"
+        },
+        "data_description": {
+          "active_dictionaries": "Chaque langue a au plus un dictionnaire actif ; il répond aux commandes vocales dans cette langue."
         }
       }
+    },
+    "error": {
+      "one_per_language": "Choisissez au plus un dictionnaire par langue."
     }
   }
 }

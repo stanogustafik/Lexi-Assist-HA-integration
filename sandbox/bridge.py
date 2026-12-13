@@ -1,25 +1,14 @@
 """Sandbox bridge: runs the real LexiAssist engine (Pyodide) and mirrors websocket_api.py handlers."""
 import json
 
-from lexi_assist.lexicon_engine import LexiconEngine, migrate_workspace
+from lexi_assist.dictionaries import MAIN_ID, DictionaryLibrary
 from lexi_assist.language_presets import (
     apply_language_pack_to_workspace,
     build_initial_workspace,
     load_language_presets,
 )
 
-ENGINE = None
-
-
-def _defaults(ws):
-    ws.setdefault("settings", {})
-    ws.setdefault("areas", [])
-    ws.setdefault("entities", [])
-    ws.setdefault("actions", [])
-    ws.setdefault("groupCommands", [])
-    ws.setdefault("attributeCommands", [])
-    migrate_workspace(ws)
-    return ws
+LIB = None
 
 
 def _stats(e):
@@ -31,43 +20,91 @@ def _stats(e):
     }
 
 
-def init(ws_json, lang):
-    global ENGINE
-    ws = json.loads(ws_json) if ws_json else None
-    if not ws:
-        with open("/lexi/lexi_assist/lexicon_seed.json", encoding="utf-8") as fh:
-            seed = json.load(fh)
-        ws = build_initial_workspace(lang, lang, "LexiAssist", "", seed)
-    ENGINE = LexiconEngine(_defaults(ws))
-    return json.dumps(ENGINE.workspace)
+def _state():
+    """Everything the sandbox keeps in localStorage (meta + every dictionary)."""
+    LIB.take_dirty()
+    return {"meta": LIB.meta, "workspaces": LIB.workspaces}
+
+
+def init(stored_json, lang):
+    """stored_json: {meta, workspaces} (1.4) or a single workspace (sandbox <= 1.3)."""
+    global LIB
+    data = json.loads(stored_json) if stored_json else None
+    if isinstance(data, dict) and "workspaces" in data:
+        LIB = DictionaryLibrary(data.get("meta"), data["workspaces"])
+    else:
+        ws = data
+        if not ws:
+            with open("/lexi/lexi_assist/lexicon_seed.json", encoding="utf-8") as fh:
+                seed = json.load(fh)
+            ws = build_initial_workspace(lang, lang, "LexiAssist", "", seed)
+        LIB = DictionaryLibrary(None, {MAIN_ID: ws})
+    for did in LIB.active_ids():
+        LIB.engine(did)
+    return json.dumps(_state())
+
+
+def _dicts(ctx):
+    det = ctx["detected_language"]
+    return {
+        "dictionaries": LIB.list(),
+        "editing_id": LIB.editing_id,
+        "language_warning": LIB.language_warning(det.get("raw_code") or det.get("base_code")),
+    }
+
+
+def _speech(res, ctx):
+    entry = res["entry"]
+    entity_id = entry["entity_id"]
+    spoken = entry["spoken_label"]
+    tpl = entry["response_template"]
+    num_val = res.get("extracted_number")
+    ids = entry.get("entity_ids") or [entity_id]
+    live = f"{len(ids)} entities" if len(ids) > 1 else ctx["states"].get(ids[0], "unavailable")
+    res["live_entity_state"] = live
+    if entry["intent_type"] == "query":
+        res["rendered_speech"] = (
+            tpl.replace("{spoken_label}", spoken).replace("{state}", str(live)).replace("{entity}", entity_id)
+        )
+    else:
+        res["rendered_speech"] = (
+            tpl.replace("{spoken_label}", spoken)
+            .replace("{number}", "" if num_val is None else str(num_val))
+            .replace("{option}", str(entry.get("option_label") or ""))
+            .replace("{entity}", entity_id)
+        )
 
 
 def handle(msg_json, ctx_json):
     msg = json.loads(msg_json)
     ctx = json.loads(ctx_json)
     t = msg["type"]
-    e = ENGINE
+    persist = False
     if t == "lexi_assist/get_workspace":
         res = {
-            "workspace": e.workspace,
-            "stats": _stats(e),
+            "workspace": LIB.workspace(),
+            "stats": _stats(LIB.engine()),
             "ha_entities": ctx["ha_entities"],
             "conversation_agents": ctx["conversation_agents"],
             "available_languages": [
                 {"code": p["code"], "label": p["label"]} for p in load_language_presets()
             ],
             "detected_language": ctx["detected_language"],
+            **_dicts(ctx),
         }
     elif t == "lexi_assist/save_workspace":
-        e.rebuild(_defaults(msg["workspace"]))
-        res = {"saved": True, "stats": _stats(e), "_persist": e.workspace}
+        e = LIB.save(msg.get("dictionary_id") or LIB.editing_id, msg["workspace"])
+        res = {"saved": True, "stats": _stats(e), **_dicts(ctx)}
+        persist = True
     elif t == "lexi_assist/apply_language_pack":
         ws = apply_language_pack_to_workspace(
-            e.workspace, msg["language_code"], bool(msg.get("replace_actions", True))
+            LIB.workspace(), msg["language_code"], bool(msg.get("replace_actions", True))
         )
-        e.rebuild(ws)
-        res = {"workspace": ws, "stats": _stats(e), "_persist": ws}
+        e = LIB.save(LIB.editing_id, ws)
+        res = {"workspace": LIB.workspace(), "stats": _stats(e), **_dicts(ctx)}
+        persist = True
     elif t == "lexi_assist/get_combinations":
+        e = LIB.engine()
         res = e.list_combinations(
             query=msg.get("query", ""),
             sort=msg.get("sort", "phrase_asc"),
@@ -77,40 +114,62 @@ def handle(msg_json, ctx_json):
             limit=int(msg.get("limit", 500)),
         )
         if msg.get("include_yaml", True):
-            res["automations_yaml"] = e.render_automations_yaml()
+            res["automations_yaml"] = LIB.render_automations_yaml()
     elif t == "lexi_assist/test_phrase":
-        res = e.match(msg["text"])
+        did = msg.get("dictionary_id") or LIB.editing_id
+        res = LIB.engine(did).match(msg["text"])
+        res["dictionary_id"] = did
         if res.get("matched"):
-            entry = res["entry"]
-            entity_id = entry["entity_id"]
-            spoken = entry["spoken_label"]
-            tpl = entry["response_template"]
-            num_val = res.get("extracted_number")
-            ids = entry.get("entity_ids") or [entity_id]
-            if len(ids) > 1:
-                live = f"{len(ids)} entities"
-            else:
-                live = ctx["states"].get(ids[0], "unavailable")
-            res["live_entity_state"] = live
-            if entry["intent_type"] == "query":
-                res["rendered_speech"] = (
-                    tpl.replace("{spoken_label}", spoken)
-                    .replace("{state}", str(live))
-                    .replace("{entity}", entity_id)
-                )
-            else:
-                res["rendered_speech"] = (
-                    tpl.replace("{spoken_label}", spoken)
-                    .replace("{number}", "" if num_val is None else str(num_val))
-                    .replace("{option}", str(entry.get("option_label") or ""))
-                    .replace("{entity}", entity_id)
-                )
-                if msg.get("execute") and res.get("service_call"):
-                    res["_execute"] = True
+            _speech(res, ctx)
+            if msg.get("execute") and res.get("service_call") and res["entry"]["intent_type"] != "query":
+                res["_execute"] = True
+    elif t == "sandbox/assist":
+        # What Home Assistant's conversation agent does: route by the spoken language.
+        did, e = LIB.engine_for_language(msg.get("language"))
+        res = e.match(msg["text"]) if e else {"matched": False, "no_dictionary": True}
+        res["dictionary_id"] = did
+        res["dictionary_name"] = (LIB.info(did) or {}).get("name", "") if did else ""
+        if res.get("matched"):
+            _speech(res, ctx)
+            if res.get("service_call") and res["entry"]["intent_type"] != "query":
+                res["_execute"] = True
+        settings = (e.workspace if e else LIB.workspace()).get("settings", {})
         res["_settings"] = {
-            k: e.workspace.get("settings", {}).get(k, "")
-            for k in ("unknownResponse", "fallbackAgentId")
+            "unknownResponse": settings.get("unknownResponse", ""),
+            "fallbackAgentId": LIB.fallback_agent_id,
         }
+    elif t == "lexi_assist/dictionaries":
+        action = msg["action"]
+        did = msg.get("dictionary_id") or ""
+        res = {}
+        if action == "create":
+            new_id = LIB.create(
+                msg.get("name", ""), msg.get("language") or "", mode=msg.get("mode", "pack"),
+                source_id=msg.get("source_id"), workspace=msg.get("workspace"),
+            )
+            if msg.get("open", True):
+                LIB.open(new_id)
+            res["dictionary_id"] = new_id
+        elif action == "rename":
+            LIB.rename(did, msg.get("name", ""))
+        elif action == "delete":
+            LIB.delete(did)
+        elif action in ("activate", "deactivate"):
+            LIB.set_active(did, action == "activate")
+        elif action == "open":
+            LIB.open(did)
+        elif action == "ignore_language":
+            LIB.ignore_language(msg.get("language") or "")
+        elif action == "export":
+            info = LIB.info(did or LIB.editing_id)
+            res["export"] = {
+                "lexiAssistDictionary": 1, "name": info["name"], "language": info["language"],
+                "workspace": LIB.workspaces[info["id"]],
+            }
+        res.update(_dicts(ctx))
+        persist = action != "export"
     else:
         raise ValueError(f"Unknown command {t}")
+    if persist:
+        res["_persist"] = _state()
     return json.dumps(res, default=str)

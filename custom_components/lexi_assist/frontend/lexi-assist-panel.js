@@ -222,7 +222,12 @@ class LexiAssistPanel extends HTMLElement {
     this._saveCheck = null;
     this._comboSubtab = "phrases";
 
-    this._modal = null; // null | "savecheck"
+    this._modal = null; // null | "savecheck" | "dicts"
+    this._dicts = []; // named dictionaries (1.4): one active per language
+    this._editingId = "";
+    this._langWarning = null;
+    this._dictForm = { name: "", language: "", mode: "pack" };
+    this._testDictId = "";
     this._cmdDomain = "light"; // selected domain in Commands, or "@settings"
     this._cmdDraft = null;
     this._cmdErrors = [];
@@ -402,6 +407,7 @@ class LexiAssistPanel extends HTMLElement {
     try {
       const res = await this._hass.callWS({ type: "lexi_assist/get_workspace" });
       this._workspace = res.workspace;
+      this._applyDicts(res);
       if (this._workspace && !Array.isArray(this._workspace.groupCommands)) {
         this._workspace.groupCommands = [];
       }
@@ -437,6 +443,7 @@ class LexiAssistPanel extends HTMLElement {
         replace_actions: true,
       });
       this._workspace = res.workspace;
+      this._applyDicts(res);
       this._savedSnapshot = this._snapshot();
       this._stats = res.stats;
       this._selectedLangPack = languageCode;
@@ -498,10 +505,12 @@ class LexiAssistPanel extends HTMLElement {
     try {
       const res = await this._hass.callWS({
         type: "lexi_assist/save_workspace",
+        dictionary_id: this._editingId || undefined,
         // keys starting with "_" (copy markers) are panel-only
         workspace: JSON.parse(JSON.stringify(this._workspace, (k, v) => (k.startsWith("_") ? undefined : v))),
       });
       this._dirty.clear();
+      this._applyDicts(res);
       ["entities", "groupCommands", "attributeCommands"].forEach((key) =>
         (this._workspace[key] || []).forEach((rec) => {
           delete rec._copyOf;
@@ -525,6 +534,236 @@ class LexiAssistPanel extends HTMLElement {
     }
   }
 
+  // ---------- named dictionaries (1.4) ----------
+
+  _applyDicts(res) {
+    if (!res || !Array.isArray(res.dictionaries)) return;
+    this._dicts = res.dictionaries;
+    this._editingId = res.editing_id || "";
+    this._langWarning = res.language_warning || null;
+    if (this._testDictId && !this._dicts.some((d) => d.id === this._testDictId)) this._testDictId = "";
+  }
+
+  _dictInfo(id) {
+    return this._dicts.find((d) => d.id === (id || this._editingId)) || null;
+  }
+
+  _langLabel(code) {
+    const pack = (this._availableLanguages || []).find((l) => l.code === code);
+    return pack ? pack.label : String(code || "").toUpperCase();
+  }
+
+  /** Runs a dictionaries action; reloads the opened dictionary when it changed. */
+  async _dictAction(action, extra = {}) {
+    if (!this._hass) return null;
+    const before = this._editingId;
+    try {
+      const res = await this._hass.callWS({ type: "lexi_assist/dictionaries", action, ...extra });
+      this._applyDicts(res);
+      if (this._editingId !== before) {
+        this._dirty.clear();
+        this._combinations = null;
+        this._testResult = null;
+        await this._loadWorkspace();
+        if (this._tab === "combinations") await this._loadCombinations();
+      } else {
+        this._render();
+      }
+      return res;
+    } catch (err) {
+      this._statusMsg = this._t("dict.error") + " " + (err.message || err);
+      this._render();
+      return null;
+    }
+  }
+
+  /** Leaving the opened dictionary with unsaved changes asks first. */
+  _confirmLeave() {
+    return !this._hasUnsaved() || window.confirm(this._t("dict.discard_confirm"));
+  }
+
+  async _openDict(id) {
+    if (!id || id === this._editingId) return;
+    if (!this._confirmLeave()) { this._render(); return; }
+    this._savedSnapshot = this._snapshot(); // discard: the server copy is loaded next
+    await this._dictAction("open", { dictionary_id: id });
+  }
+
+  async _createDict(opts) {
+    if (!this._confirmLeave()) return;
+    this._savedSnapshot = this._snapshot();
+    const res = await this._dictAction("create", opts);
+    if (res) {
+      this._modal = null;
+      this._dictForm = { name: "", language: "", mode: "pack" };
+      this._statusMsg = this._t("dict.created", { name: (this._dictInfo() || {}).name || "" });
+      this._render();
+    }
+  }
+
+  _exportDict(id) {
+    this._dictAction("export", { dictionary_id: id }).then((res) => {
+      if (!res || !res.export) return;
+      const blob = new Blob([JSON.stringify(res.export, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "lexiassist-" + String(res.export.name || "dictionary").replace(/[^\p{L}\p{N}]+/gu, "-").toLowerCase() + ".json";
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 0);
+    });
+  }
+
+  _importDict(file) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      let data;
+      try { data = JSON.parse(String(reader.result || "")); } catch { data = null; }
+      const ws = data && (data.workspace || (data.settings && data.entities ? data : null));
+      if (!ws) {
+        this._statusMsg = this._t("dict.import_bad");
+        this._render();
+        return;
+      }
+      this._createDict({
+        mode: "import",
+        name: (data.name || file.name.replace(/\.json$/i, "")) + "",
+        language: data.language || (ws.settings || {}).languageCode || "",
+        workspace: ws,
+      });
+    };
+    reader.readAsText(file);
+  }
+
+  _renderDictBar() {
+    const cur = this._dictInfo();
+    if (!cur) return "";
+    return `<div class="dict-row">
+      <span title="${this._escapeHtml(this._t("dict.opened"))}">📖</span>
+      <select id="dictSel" style="width:auto;max-width:260px;padding:4px 8px;font-size:12px;">
+        ${this._dicts.map((d) => `<option value="${this._escapeHtml(d.id)}" ${d.id === this._editingId ? "selected" : ""}>${this._escapeHtml(d.name)} · ${this._escapeHtml(String(d.language || "").toUpperCase())}${d.active ? " ●" : ""}</option>`).join("")}
+      </select>
+      <span class="badge ${cur.active ? "badge-on" : "badge-off"}" title="${this._escapeHtml(this._t(cur.active ? "dict.active_hint" : "dict.inactive_hint", { lang: String(cur.language || "").toUpperCase() }))}">${this._escapeHtml(this._t(cur.active ? "dict.active" : "dict.inactive"))}</span>
+      ${cur.active ? "" : `<button class="btn btn-sec btn-xs" id="dictActivateBtn">${this._escapeHtml(this._t("dict.activate"))}</button>`}
+      <button class="btn btn-sec btn-xs" id="dictMgrBtn">${this._escapeHtml(this._t("dict.manage"))}</button>
+    </div>`;
+  }
+
+  _renderLangWarning() {
+    const w = this._langWarning;
+    if (!w) return "";
+    const lang = this._langLabel(w.language);
+    const cand = (w.candidates || []).map((id) => this._dictInfo(id)).filter(Boolean);
+    return `<div class="lang-warn">
+      <div><strong>⚠ ${this._escapeHtml(this._t("dict.warn_title", { lang }))}</strong>
+      <div class="muted">${this._escapeHtml(this._t("dict.warn_text", { lang, active: (w.activeLanguages || []).map((c) => c.toUpperCase()).join(", ") || "—" }))}</div></div>
+      <div class="actions">
+        ${cand.map((d) => `<button class="btn btn-sm" data-warn-activate="${this._escapeHtml(d.id)}">${this._escapeHtml(this._t("dict.warn_activate", { name: d.name }))}</button>`).join("")}
+        <button class="btn btn-sm ${cand.length ? "btn-sec" : ""}" id="warnDupBtn">${this._escapeHtml(this._t("dict.warn_duplicate", { lang }))}</button>
+        <button class="btn btn-sec btn-sm" id="warnNewBtn">${this._escapeHtml(this._t("dict.warn_new", { lang }))}</button>
+        <button class="btn btn-sec btn-sm" id="warnIgnoreBtn">${this._escapeHtml(this._t("dict.warn_ignore"))}</button>
+      </div>
+    </div>`;
+  }
+
+  _renderDictsModal() {
+    const f = this._dictForm;
+    const langs = (this._availableLanguages || []).filter((l) => l.code !== "custom");
+    const formLang = f.language || ((this._detectedLanguage || {}).base_code) || (this._dictInfo() || {}).language || "en";
+    const knownLang = langs.some((l) => l.code === formLang);
+    const cur = this._dictInfo() || {};
+    return `<div class="backdrop"><div class="modal" role="dialog" aria-modal="true" style="max-width:820px;">
+      <div class="row"><h2 style="margin:0;font-size:16px;">${this._escapeHtml(this._t("dict.title"))}</h2><button class="btn btn-sec btn-sm" id="closeModalBtn">✕</button></div>
+      <div class="muted" style="margin:6px 0 12px;">${this._escapeHtml(this._t("dict.intro"))}</div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>${this._escapeHtml(this._t("dict.col_name"))}</th><th>${this._escapeHtml(this._t("dict.col_lang"))}</th><th>${this._escapeHtml(this._t("dict.col_content"))}</th><th>${this._escapeHtml(this._t("dict.col_active"))}</th><th></th></tr></thead>
+        <tbody>${this._dicts.map((d) => `<tr ${d.id === this._editingId ? 'class="dict-open"' : ""}>
+          <td><strong>${this._escapeHtml(d.name)}</strong>${d.id === this._editingId ? ' <span class="badge">' + this._escapeHtml(this._t("dict.opened_badge")) + "</span>" : ""}</td>
+          <td>${this._escapeHtml(String(d.language || "").toUpperCase())}</td>
+          <td class="muted">${this._escapeHtml(this._t("dict.content", { e: d.entityCount, g: d.groupCount, a: d.attributeCount }))}</td>
+          <td><label style="margin:0;display:flex;align-items:center;gap:6px;font-weight:normal;"><input type="checkbox" style="width:auto;" data-dict-active="${this._escapeHtml(d.id)}" ${d.active ? "checked" : ""} /> ${this._escapeHtml(this._t(d.active ? "dict.active" : "dict.inactive"))}</label></td>
+          <td style="white-space:nowrap;text-align:right;">
+            ${d.id === this._editingId ? "" : `<button class="btn btn-xs" data-dict-open="${this._escapeHtml(d.id)}">${this._escapeHtml(this._t("dict.open"))}</button>`}
+            <button class="btn btn-sec btn-xs" data-dict-dup="${this._escapeHtml(d.id)}">${this._escapeHtml(this._t("dict.duplicate"))}</button>
+            <button class="btn btn-sec btn-xs" data-dict-rename="${this._escapeHtml(d.id)}">${this._escapeHtml(this._t("dict.rename"))}</button>
+            <button class="btn btn-sec btn-xs" data-dict-export="${this._escapeHtml(d.id)}">${this._escapeHtml(this._t("dict.export"))}</button>
+            ${this._dicts.length > 1 ? `<button class="btn btn-sec btn-xs btn-danger" data-dict-delete="${this._escapeHtml(d.id)}">${this._escapeHtml(this._t("dict.delete"))}</button>` : ""}
+          </td></tr>`).join("")}</tbody>
+      </table></div>
+
+      <div class="card" style="margin-top:14px;">
+        <h3 style="margin:0 0 10px;font-size:14px;">${this._escapeHtml(this._t("dict.new_title"))}</h3>
+        <div class="grid2">
+          <div><label>${this._escapeHtml(this._t("dict.new_name"))}</label><input id="dictNewName" value="${this._escapeHtml(f.name)}" placeholder="${this._escapeHtml(this._t("dict.new_name_ph"))}" /></div>
+          <div><label>${this._escapeHtml(this._t("dict.new_lang"))}</label>
+            <select id="dictNewLang">
+              ${langs.map((l) => `<option value="${l.code}" ${l.code === formLang ? "selected" : ""}>${this._escapeHtml(l.label)}</option>`).join("")}
+              ${knownLang ? "" : `<option value="${this._escapeHtml(formLang)}" selected>${this._escapeHtml(formLang.toUpperCase())} (${this._escapeHtml(this._t("dict.lang_custom"))})</option>`}
+            </select>
+            <div class="muted" style="margin-top:4px;">${this._escapeHtml(this._t("dict.new_lang_hint", { lang: String(((this._detectedLanguage || {}).base_code) || "?").toUpperCase() }))}</div>
+          </div>
+        </div>
+        <label style="margin-top:10px;">${this._escapeHtml(this._t("dict.new_start"))}</label>
+        <div style="display:flex;flex-direction:column;gap:4px;margin-top:4px;">
+          ${[["pack", "dict.start_pack"], ["empty", "dict.start_empty"], ["duplicate", "dict.start_copy"]].map(([m, k]) => `<label style="margin:0;display:flex;align-items:center;gap:6px;font-weight:normal;"><input type="radio" name="dictMode" value="${m}" style="width:auto;" ${f.mode === m ? "checked" : ""} /> ${this._escapeHtml(this._t(k, { name: cur.name || "" }))}</label>`).join("")}
+        </div>
+        <div class="row" style="margin-top:12px;">
+          <label class="btn btn-sec btn-sm" style="margin:0;cursor:pointer;">${this._escapeHtml(this._t("dict.import"))}<input type="file" id="dictImportFile" accept="application/json,.json" style="display:none;" /></label>
+          <button class="btn" id="dictCreateBtn">${this._escapeHtml(this._t("dict.create"))}</button>
+        </div>
+      </div>
+    </div></div>`;
+  }
+
+  _bindDictEvents($, $$) {
+    const sel = $("dictSel");
+    if (sel) sel.onchange = (e) => this._openDict(e.target.value);
+    const act = $("dictActivateBtn");
+    if (act) act.onclick = () => this._dictAction("activate", { dictionary_id: this._editingId });
+    const mgr = $("dictMgrBtn");
+    if (mgr) mgr.onclick = () => { this._modal = "dicts"; this._render(); };
+    $$("[data-warn-activate]").forEach((b) => (b.onclick = () => this._dictAction("activate", { dictionary_id: b.getAttribute("data-warn-activate") })));
+    const w = this._langWarning;
+    const dup = $("warnDupBtn");
+    if (dup && w) dup.onclick = () => this._createDict({ mode: "duplicate", source_id: this._editingId, language: w.language, name: ((this._dictInfo() || {}).name || "") + " (" + w.language.toUpperCase() + ")" });
+    const nw = $("warnNewBtn");
+    if (nw && w) nw.onclick = () => { this._dictForm = { name: "", language: w.language, mode: "pack" }; this._modal = "dicts"; this._render(); };
+    const ign = $("warnIgnoreBtn");
+    if (ign && w) ign.onclick = () => this._dictAction("ignore_language", { language: w.language });
+    if (this._modal !== "dicts") return;
+    const f = this._dictForm;
+    const nm = $("dictNewName");
+    if (nm) nm.oninput = (e) => (f.name = e.target.value);
+    const lg = $("dictNewLang");
+    if (lg) lg.onchange = (e) => (f.language = e.target.value);
+    $$('input[name="dictMode"]').forEach((r) => (r.onchange = () => (f.mode = r.value)));
+    const create = $("dictCreateBtn");
+    if (create) create.onclick = () => {
+      const language = f.language || (lg && lg.value) || "";
+      this._createDict({ mode: f.mode, language, name: f.name.trim(), source_id: f.mode === "duplicate" ? this._editingId : undefined });
+    };
+    const imp = $("dictImportFile");
+    if (imp) imp.onchange = (e) => { const file = e.target.files && e.target.files[0]; if (file) this._importDict(file); };
+    $$("[data-dict-active]").forEach((c) => (c.onchange = () => this._dictAction(c.checked ? "activate" : "deactivate", { dictionary_id: c.getAttribute("data-dict-active") })));
+    $$("[data-dict-open]").forEach((b) => (b.onclick = async () => { await this._openDict(b.getAttribute("data-dict-open")); }));
+    $$("[data-dict-dup]").forEach((b) => (b.onclick = () => {
+      const d = this._dictInfo(b.getAttribute("data-dict-dup"));
+      if (d) this._createDict({ mode: "duplicate", source_id: d.id, language: d.language, name: this._t("dict.copy_name", { name: d.name }) });
+    }));
+    $$("[data-dict-rename]").forEach((b) => (b.onclick = () => {
+      const d = this._dictInfo(b.getAttribute("data-dict-rename"));
+      const name = d && window.prompt(this._t("dict.rename_prompt"), d.name);
+      if (name && name.trim() && name.trim() !== d.name) this._dictAction("rename", { dictionary_id: d.id, name: name.trim() });
+    }));
+    $$("[data-dict-export]").forEach((b) => (b.onclick = () => this._exportDict(b.getAttribute("data-dict-export"))));
+    $$("[data-dict-delete]").forEach((b) => (b.onclick = () => {
+      const d = this._dictInfo(b.getAttribute("data-dict-delete"));
+      if (!d || !window.confirm(this._t("dict.delete_confirm", { name: d.name }))) return;
+      if (d.id === this._editingId) this._savedSnapshot = this._snapshot();
+      this._dictAction("delete", { dictionary_id: d.id });
+    }));
+  }
+
   async _runTest(executeReal) {
     if (!this._hass || !this._testText.trim()) return;
     try {
@@ -532,6 +771,7 @@ class LexiAssistPanel extends HTMLElement {
         type: "lexi_assist/test_phrase",
         text: this._testText.trim(),
         execute: Boolean(executeReal),
+        dictionary_id: this._testDictId || this._editingId || undefined,
       });
       this._render();
     } catch (err) {
@@ -1096,6 +1336,15 @@ class LexiAssistPanel extends HTMLElement {
         }
         .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
         .btn-xs { padding: 3px 8px; font-size: 11px; }
+        .dict-row { display: flex; align-items: center; gap: 6px; margin-top: 6px; flex-wrap: wrap; font-size: 12px; }
+        .badge.badge-on { background: #dcfce7; color: #166534; }
+        .badge.badge-off { background: #fee2e2; color: #991b1b; }
+        tr.dict-open td { background: rgba(3, 105, 161, 0.06); }
+        .lang-warn {
+          display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
+          padding: 10px 24px; background: #fef3c7; color: #78350f; border-bottom: 1px solid #fcd34d;
+        }
+        .lang-warn .muted { color: #92400e; }
         tr.combo-off td { opacity: .55; }
         tr.combo-off td strong { text-decoration: line-through; }
         tr.combo-off td:last-child { opacity: 1; }
@@ -1157,6 +1406,7 @@ class LexiAssistPanel extends HTMLElement {
           <div>
             <h1 class="title">LexiAssist Voice Lexicon</h1>
             <div class="meta">${this._escapeHtml(this._t("top.connected", { count: liveEntities.length }))}</div>
+            ${this._renderDictBar()}
           </div>
         </div>
         <div class="actions">
@@ -1169,6 +1419,7 @@ class LexiAssistPanel extends HTMLElement {
         </div>
       </div>
 
+      ${this._renderLangWarning()}
       <div class="tabs">
         <button class="tab ${this._tab === "entities" ? "active" : ""}" data-tab="entities">${this._escapeHtml(this._t("tab.entities"))} (${(ws.entities || []).length})</button>
         <button class="tab ${this._tab === "groups" ? "active" : ""}" data-tab="groups">${this._escapeHtml(this._t("tab.groups"))} (${(ws.groupCommands || []).length})</button>
@@ -1196,6 +1447,7 @@ class LexiAssistPanel extends HTMLElement {
       </div>
 
       ${this._modal === "savecheck" ? this._renderSaveCheckModal() : ""}
+      ${this._modal === "dicts" ? this._renderDictsModal() : ""}
     `;
 
     this._bindEvents(ws);
@@ -1618,10 +1870,14 @@ class LexiAssistPanel extends HTMLElement {
     // Tester tab
     const testInp = $("testInput");
     if (testInp) testInp.oninput = (e) => (this._testText = e.target.value);
+    const testDict = $("testDictSel");
+    if (testDict) testDict.onchange = (e) => { this._testDictId = e.target.value === this._editingId ? "" : e.target.value; this._testResult = null; this._render(); };
     const dryRunBtn = $("runDryTestBtn");
     if (dryRunBtn) dryRunBtn.onclick = () => this._runTest(false);
     const realRunBtn = $("runRealTestBtn");
     if (realRunBtn) realRunBtn.onclick = () => this._runTest(true);
+
+    this._bindDictEvents($, $$);
 
     // Modals
     const closeBtn = $("closeModalBtn");
@@ -2598,6 +2854,9 @@ class LexiAssistPanel extends HTMLElement {
     const r = this._testResult;
     return `
       <div class="card">
+        ${this._dicts.length > 1 ? `<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap;"><label style="margin:0;">${this._escapeHtml(this._t("dict.test_in"))}</label>
+          <select id="testDictSel" style="width:auto;padding:4px 8px;font-size:12px;">${this._dicts.map((d) => `<option value="${this._escapeHtml(d.id)}" ${(this._testDictId || this._editingId) === d.id ? "selected" : ""}>${this._escapeHtml(d.name)} · ${this._escapeHtml(String(d.language || "").toUpperCase())}${d.active ? "" : " (" + this._escapeHtml(this._t("dict.inactive")) + ")"}</option>`).join("")}</select>
+          <span class="muted">${this._escapeHtml(this._t("dict.test_hint"))}</span></div>` : ""}
         <label>${this._escapeHtml(this._t("test.label"))}</label>
         <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap;">
           <input id="testInput" style="flex:1;min-width:240px;" placeholder="${this._escapeHtml(this._eg("ex.test_phrase"))}" value="${this._escapeHtml(this._testText)}" />

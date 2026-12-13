@@ -20,9 +20,16 @@
       "init": {
         "title": "Možnosti LexiAssist",
         "data": {
-          "fallback_agent_id": "Voliteľný záložný AI konverzačný agent (entity_id)"
+          "fallback_agent_id": "Voliteľný záložný AI konverzačný agent (entity_id)",
+          "active_dictionaries": "Aktívne slovníky (jeden na jazyk)"
+        },
+        "data_description": {
+          "active_dictionaries": "Každý jazyk má najviac jeden aktívny slovník; ten odpovedá na hlasové príkazy v tomto jazyku."
         }
       }
+    },
+    "error": {
+      "one_per_language": "Vyber najviac jeden slovník pre každý jazyk."
     }
   }
 }

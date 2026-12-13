@@ -4,8 +4,9 @@
 const PYODIDE = "https://cdn.jsdelivr.net/pyodide/v0.27.2/full/";
 const WS_KEY = "lexi-sandbox-workspace-v1";
 const ST_KEY = "lexi-sandbox-states-v1";
-const VOICE_LANG = "sk";
-const PANEL_VERSION = "1.3.5";
+const VOICE_KEY = "lexi-sandbox-voice-lang";
+let VOICE_LANG = (() => { try { return localStorage.getItem(VOICE_KEY) || "sk"; } catch { return "sk"; } })();
+const PANEL_VERSION = "1.4.0b1";
 
 const AREAS = {
   "light.obyvacka_strop": "Obývačka", "light.vianocna_retaz": "Obývačka", "climate.klima_obyvacka": "Obývačka",
@@ -159,7 +160,7 @@ const ready = (async () => {
   py.FS.writeFile("/lexi/homeassistant/__init__.py", "");
   py.FS.writeFile("/lexi/homeassistant/core.py", "class HomeAssistant:\n    pass\n");
   py.FS.writeFile("/lexi/lexi_assist/__init__.py", "");
-  const files = ["lexicon_engine.py", "language_presets.py", "language_presets.json", "lexicon_seed.json", "bridge.py"];
+  const files = ["lexicon_engine.py", "dictionaries.py", "language_presets.py", "language_presets.json", "lexicon_seed.json", "bridge.py"];
   await Promise.all(files.map(async (f) => {
     const r = await fetch("py/" + f);
     if (!r.ok) throw new Error(f + ": HTTP " + r.status);
@@ -290,14 +291,17 @@ $("#assist").addEventListener("submit", async (e) => {
   const inp = $("#assist-text"); const text = inp.value.trim(); if (!text) return;
   inp.value = ""; say("me", text);
   try {
-    const r = await callWS({ type: "lexi_assist/test_phrase", text, execute: true });
+    const r = await callWS({ type: "sandbox/assist", text, language: VOICE_LANG });
+    const where = r.dictionary_name ? " · 📖 " + r.dictionary_name : "";
     if (r.matched) {
       const live = r.live_entity_state;
       let speech = r.rendered_speech || "";
       if (r.entry.intent_type === "query" && live === "unavailable") speech = r.entry.spoken_label + " nie je dostupné.";
-      say("bot", speech.trim() || "(tichá odpoveď)", `${r.match_type} · ${r.confidence} · ${r.latency_ms} ms`);
+      say("bot", speech.trim() || "(tichá odpoveď)", `${r.match_type} · ${r.confidence} · ${r.latency_ms} ms${where}`);
     } else if (r._settings.fallbackAgentId) {
-      say("bot", "(Simulácia) Lexikón nenašiel zhodu – otázka by išla AI agentovi " + r._settings.fallbackAgentId + ".", "fallback");
+      say("bot", (r.no_dictionary ? "(Simulácia) Pre jazyk " + VOICE_LANG.toUpperCase() + " nie je aktívny žiadny slovník" : "(Simulácia) Lexikón nenašiel zhodu") + " – otázka by išla AI agentovi " + r._settings.fallbackAgentId + ".", "fallback" + where);
+    } else if (r.no_dictionary) {
+      say("bot", "Pre jazyk " + VOICE_LANG.toUpperCase() + " nie je aktívny žiadny slovník a nie je nastavený AI agent.", "bez slovníka");
     } else {
       say("bot", r._settings.unknownResponse || "Prepáč, tento príkaz nemám v slovníku.", "bez zhody");
     }
@@ -312,4 +316,14 @@ $("#confirm-yes").addEventListener("click", () => {
   store.del(WS_KEY); store.del(ST_KEY); location.reload();
 });
 $("#ui-lang").addEventListener("change", (e) => { uiLang = e.target.value; refresh(); });
+const voiceSel = $("#voice-lang");
+if (voiceSel) {
+  voiceSel.value = VOICE_LANG;
+  // Simulates changing Home Assistant's Assist language (e.g. SK -> CS): the panel reloads it.
+  voiceSel.addEventListener("change", (e) => {
+    VOICE_LANG = e.target.value;
+    try { localStorage.setItem(VOICE_KEY, VOICE_LANG); } catch {}
+    if (panel && panel._loadWorkspace) panel._loadWorkspace();
+  });
+}
 }

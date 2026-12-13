@@ -20,9 +20,16 @@
       "init": {
         "title": "Opzioni LexiAssist",
         "data": {
-          "fallback_agent_id": "Agente di conversazione IA di riserva facoltativo (entity_id)"
+          "fallback_agent_id": "Agente di conversazione IA di riserva facoltativo (entity_id)",
+          "active_dictionaries": "Dizionari attivi (uno per lingua)"
+        },
+        "data_description": {
+          "active_dictionaries": "Ogni lingua ha al massimo un dizionario attivo, che risponde ai comandi vocali in quella lingua."
         }
       }
+    },
+    "error": {
+      "one_per_language": "Scegli al massimo un dizionario per lingua."
     }
   }
 }

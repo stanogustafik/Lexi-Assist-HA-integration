@@ -20,9 +20,16 @@
       "init": {
         "title": "Opcje LexiAssist",
         "data": {
-          "fallback_agent_id": "Opcjonalny zapasowy agent AI (entity_id)"
+          "fallback_agent_id": "Opcjonalny zapasowy agent AI (entity_id)",
+          "active_dictionaries": "Aktywne słowniki (jeden na język)"
+        },
+        "data_description": {
+          "active_dictionaries": "Każdy język ma najwyżej jeden aktywny słownik; to on odpowiada na polecenia głosowe w tym języku."
         }
       }
+    },
+    "error": {
+      "one_per_language": "Wybierz najwyżej jeden słownik dla każdego języka."
     }
   }
 }

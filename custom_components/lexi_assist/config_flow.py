@@ -10,6 +10,7 @@ from homeassistant.core import callback
 from homeassistant.helpers import selector
 
 from .const import (
+    CONF_ACTIVE_DICTIONARIES,
     CONF_DETECTED_LANGUAGE,
     CONF_FALLBACK_AGENT,
     CONF_LANGUAGE,
@@ -18,6 +19,7 @@ from .const import (
     DOMAIN,
 )
 from .language_presets import async_detect_assistant_language, load_language_presets
+from .storage import async_persist
 
 
 class LexiAssistConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -94,19 +96,48 @@ class LexiAssistOptionsFlow(config_entries.OptionsFlow):
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.ConfigFlowResult:
-        """Manage the options."""
-        if user_input is not None:
-            return self.async_create_entry(title="", data=user_input)
+        """Fallback AI agent and the active dictionary of each language."""
+        runtime = self.hass.data.get(DOMAIN, {})
+        library = runtime.get("library")
+        errors: dict[str, str] = {}
 
-        schema = vol.Schema(
-            {
-                vol.Optional(
+        if user_input is not None:
+            chosen = list(user_input.pop(CONF_ACTIVE_DICTIONARIES, []) or [])
+            if library is not None:
+                langs = [library.info(d)["language"] for d in chosen if library.info(d)]
+                if len(langs) != len(set(langs)):
+                    errors[CONF_ACTIVE_DICTIONARIES] = "one_per_language"
+                else:
+                    for info in library.meta_list():
+                        library.set_active(info["id"], info["id"] in chosen)
+                    await async_persist(self.hass)
+            if not errors:
+                return self.async_create_entry(title="", data=user_input)
+
+        fields: dict[Any, Any] = {
+            vol.Optional(
+                CONF_FALLBACK_AGENT,
+                default=self._entry.options.get(
                     CONF_FALLBACK_AGENT,
-                    default=self._entry.options.get(
-                        CONF_FALLBACK_AGENT,
-                        self._entry.data.get(CONF_FALLBACK_AGENT, ""),
-                    ),
-                ): str,
-            }
+                    self._entry.data.get(CONF_FALLBACK_AGENT, ""),
+                ),
+            ): str,
+        }
+        if library is not None:
+            fields[
+                vol.Optional(CONF_ACTIVE_DICTIONARIES, default=library.active_ids())
+            ] = selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[
+                        selector.SelectOptionDict(
+                            value=d["id"], label=f"{d['name']} ({d['language']})"
+                        )
+                        for d in library.meta_list()
+                    ],
+                    multiple=True,
+                    mode=selector.SelectSelectorMode.LIST,
+                )
+            )
+        return self.async_show_form(
+            step_id="init", data_schema=vol.Schema(fields), errors=errors
         )
-        return self.async_show_form(step_id="init", data_schema=schema)
