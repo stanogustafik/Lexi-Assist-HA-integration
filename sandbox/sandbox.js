@@ -7,7 +7,7 @@ const WS_KEY_V1 = "lexi-sandbox-workspace-v1"; // <= 1.3: one workspace, read on
 const ST_KEY = "lexi-sandbox-states-v1";
 const VOICE_KEY = "lexi-sandbox-voice-lang";
 let VOICE_LANG = (() => { try { return localStorage.getItem(VOICE_KEY) || "sk"; } catch { return "sk"; } })();
-const PANEL_VERSION = "1.4.0b1";
+const PANEL_VERSION = "1.4.0b2";
 
 const AREAS = {
   "light.obyvacka_strop": "Obývačka", "light.vianocna_retaz": "Obývačka", "climate.klima_obyvacka": "Obývačka",

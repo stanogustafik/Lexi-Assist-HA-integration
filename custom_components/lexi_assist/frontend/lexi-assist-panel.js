@@ -185,6 +185,9 @@ function groupAction(grp) {
   return GROUP_ACTIONS.includes(act) ? act : "turn_off";
 }
 
+const SCROLL_KEEP = [".content", ".list-card", ".table-wrap", ".modal"];
+
+
 class LexiAssistPanel extends HTMLElement {
   constructor() {
     super();
@@ -218,6 +221,15 @@ class LexiAssistPanel extends HTMLElement {
     this._selectedAttrIdx = 0;
     this._grpEntitySearch = "";
     this._entQuery = "";
+    this._entNotice = null; // {id, kind, eid, otherId} warning shown in the entity editor
+    this._listQ = { grp: "", attr: "", cmd: "" };
+    this._listSort = { grp: "newest", attr: "newest", cmd: "default" };
+    try {
+      Object.assign(this._listSort, JSON.parse(window.localStorage.getItem("lexi_assist_list_sort") || "{}"));
+    } catch {}
+    this._scrollMem = {};
+    this._renderedTab = null;
+    this._scrollToActive = false;
     this._dirty = new Set(); // "ent:<id>" | "grp:<id>" | "attr:<id>" edited since the last save
     this._saveCheck = null;
     this._comboSubtab = "phrases";
@@ -373,7 +385,7 @@ class LexiAssistPanel extends HTMLElement {
     if (typeof ent.createdAt === "number" && Number.isFinite(ent.createdAt)) {
       return ent.createdAt;
     }
-    const m = String(ent.id || "").match(/^ent-(\d{10,})/);
+    const m = String(ent.id || "").match(/^[a-z]+-(\d{10,})/);
     if (m) return Number(m[1]);
     return total - originalIdx;
   }
@@ -564,6 +576,8 @@ class LexiAssistPanel extends HTMLElement {
         this._dirty.clear();
         this._combinations = null;
         this._testResult = null;
+        this._entNotice = null;
+        this._scrollMem = {}; // another dictionary: lists start at the top
         await this._loadWorkspace();
         if (this._tab === "combinations") await this._loadCombinations();
       } else {
@@ -874,6 +888,11 @@ class LexiAssistPanel extends HTMLElement {
   _bindPickers() {
     this.shadowRoot.querySelectorAll("input[data-picker]").forEach((input) => {
       const box = input.nextElementSibling;
+      const ents = (this._workspace && this._workspace.entities) || [];
+      const own = input.hasAttribute("data-ent-edit") ? ents[Number(input.getAttribute("data-ent-edit"))] : null;
+      const added = input.hasAttribute("data-ent-edit")
+        ? new Set(ents.filter((x) => x !== own).map((x) => String(x.entityId || "").toLowerCase()))
+        : null;
       let hits = [];
       let cursor = 0;
       const paint = () => {
@@ -881,7 +900,7 @@ class LexiAssistPanel extends HTMLElement {
           ? hits
               .map(
                 (m, i) =>
-                  `<button type="button" class="sugg-item ${i === cursor ? "sugg-selected" : ""}" data-pick="${this._escapeHtml(m.entity_id)}"><div><strong>${this._escapeHtml(m.friendly_name)}</strong>${m.area ? ' <span class="muted">· ' + this._escapeHtml(m.area) + "</span>" : ""}<div class="mono muted">${this._escapeHtml(m.entity_id)}</div></div><span class="mono muted">${this._escapeHtml(m.state)}${m.unit ? " " + this._escapeHtml(m.unit) : ""}</span></button>`
+                  `<button type="button" class="sugg-item ${i === cursor ? "sugg-selected" : ""}" data-pick="${this._escapeHtml(m.entity_id)}"><div><strong>${this._escapeHtml(m.friendly_name)}</strong>${m.area ? ' <span class="muted">· ' + this._escapeHtml(m.area) + "</span>" : ""}<div class="mono muted">${this._escapeHtml(m.entity_id)}</div></div><span class="mono muted">${added && added.has(m.entity_id) ? '<span class="sugg-added">✓ ' + this._escapeHtml(this._t("ent.picker_added")) + "</span> " : ""}${this._escapeHtml(m.state)}${m.unit ? " " + this._escapeHtml(m.unit) : ""}</span></button>`
               )
               .join("")
           : `<div class="muted" style="padding:10px;">${this._escapeHtml(this._t("ent.no_match"))}</div>`;
@@ -1201,6 +1220,24 @@ class LexiAssistPanel extends HTMLElement {
   }
 
   _render() {
+    // a redraw can blur an input and fire its change handler, which redraws again: run that one afterwards
+    if (this._inRender) {
+      this._renderAgain = true;
+      return;
+    }
+    this._inRender = true;
+    try {
+      this._renderNow();
+    } finally {
+      this._inRender = false;
+    }
+    if (this._renderAgain) {
+      this._renderAgain = false;
+      this._render();
+    }
+  }
+
+  _renderNow() {
     const ws = this._workspace;
     if (!ws) {
       this.shadowRoot.innerHTML =
@@ -1210,6 +1247,7 @@ class LexiAssistPanel extends HTMLElement {
       return;
     }
 
+    this._captureScroll();
     const liveEntities = this._getLiveEntities();
     const activeCount = (ws.entities || []).filter((e) => e.mode !== "passive" && e.mode !== "direct").length;
     const directCount = (ws.entities || []).filter((e) => e.mode === "direct").length;
@@ -1363,6 +1401,10 @@ class LexiAssistPanel extends HTMLElement {
           border: 1px solid var(--divider-color, #e2e8f0);
           border-radius: 12px; padding: 20px;
         }
+        .badge.badge-dup { background: rgba(220,38,38,0.14); color: #dc2626; }
+        .notice-warn { border-color: #dc2626 !important; }
+        .notice-ok { border-color: #16a34a !important; }
+        .sugg-added { font-size: 11px; color: #16a34a; white-space: nowrap; margin-left: 6px; }
         .sugg { max-height: 200px; overflow: auto; border: 1px solid var(--divider-color, #e2e8f0); border-radius: 7px; margin-top: 6px; }
         .sugg-item {
           width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px;
@@ -1452,10 +1494,58 @@ class LexiAssistPanel extends HTMLElement {
 
     this._bindEvents(ws);
     this._bindPickers();
-    if (this._tab === "groups") {
+    if (this._tab === "groups" && this.shadowRoot.getElementById("grpSelectedChips")) {
       this._updateGroupSelectedChipsDom(ws);
       this._updateGroupEntityPickerDom(ws);
     }
+    this._restoreScroll();
+  }
+
+  /** Key of the record open in the editor, so the editor keeps its scroll only while the same record stays open. */
+  _selectionKey() {
+    if (this._tab === "entities") return "e" + this._selectedEntIdx;
+    if (this._tab === "groups") return "g" + this._selectedGrpIdx;
+    if (this._tab === "attributes") return "a" + this._selectedAttrIdx;
+    if (this._tab === "commands") return "c" + this._cmdDomain;
+    return "";
+  }
+
+  /** Remember where the lists were scrolled before the panel is redrawn. */
+  _captureScroll() {
+    const root = this.shadowRoot;
+    if (!root || !this._renderedTab) return;
+    const mem = (this._scrollMem[this._renderedTab] = this._scrollMem[this._renderedTab] || {});
+    for (const sel of SCROLL_KEEP) {
+      const el = root.querySelector(sel);
+      if (el) mem[sel] = el.scrollTop;
+    }
+    const ed = root.querySelector(".editor-card");
+    if (ed) mem.editor = { key: this._renderedSel, top: ed.scrollTop };
+  }
+
+  _restoreScroll() {
+    const root = this.shadowRoot;
+    const mem = this._scrollMem[this._tab] || {};
+    for (const sel of SCROLL_KEEP) {
+      const el = root.querySelector(sel);
+      if (el && mem[sel]) el.scrollTop = mem[sel];
+    }
+    const key = this._selectionKey();
+    const ed = root.querySelector(".editor-card");
+    if (ed && mem.editor && mem.editor.key === key) ed.scrollTop = mem.editor.top;
+    if (this._scrollToActive) {
+      this._scrollToActive = false;
+      const list = root.querySelector(".list-card");
+      const btn = list && list.querySelector(".list-btn.active");
+      if (btn) {
+        const a = btn.getBoundingClientRect();
+        const c = list.getBoundingClientRect();
+        if (list.scrollHeight > list.clientHeight) list.scrollTop += a.top - c.top - (c.height - a.height) / 2;
+        else if (btn.scrollIntoView) btn.scrollIntoView({ block: "center" });
+      }
+    }
+    this._renderedTab = this._tab;
+    this._renderedSel = key;
   }
 
   _bindEvents(ws) {
@@ -1498,6 +1588,7 @@ class LexiAssistPanel extends HTMLElement {
         };
         ws.entities.unshift(rec);
         this._markDirty("ent", rec);
+        this._entNotice = null;
         this._selectedEntIdx = 0;
         this._entQuery = "";
         this._entFilter = "all";
@@ -1560,14 +1651,31 @@ class LexiAssistPanel extends HTMLElement {
     const entSearchClear = $("entSearchClear");
     if (entSearchClear) entSearchClear.onclick = () => { this._entQuery = ""; this._render(); };
     $$("[data-select-ent]").forEach((b) => {
-      b.onclick = () => { this._selectedEntIdx = Number(b.getAttribute("data-select-ent")); this._render(); };
+      b.onclick = () => {
+        this._selectedEntIdx = Number(b.getAttribute("data-select-ent"));
+        this._entNotice = null;
+        this._render();
+      };
+    });
+    $$("[data-goto-ent]").forEach((b) => {
+      b.onclick = () => {
+        const target = ws.entities.find((x) => x.id === b.getAttribute("data-goto-ent"));
+        if (!target) return;
+        this._selectedEntIdx = ws.entities.indexOf(target);
+        this._entNotice = null;
+        this._entQuery = "";
+        this._entFilter = "all";
+        this._scrollToActive = true;
+        this._render();
+      };
     });
     $$("[data-ent-edit]").forEach((el) => {
+      const boundRec = ws.entities[Number(el.getAttribute("data-ent-edit"))];
       el.onchange = (e) => {
         const idx = Number(el.getAttribute("data-ent-edit"));
         const field = el.getAttribute("data-field");
         const rec = ws.entities[idx];
-        if (!rec) return;
+        if (!rec || rec !== boundRec) return; // stale field of a record that moved or was removed
         this._markDirty("ent", rec);
         if (field === "entityId") {
           const eid = e.target.value.trim().toLowerCase();
@@ -1575,6 +1683,26 @@ class LexiAssistPanel extends HTMLElement {
             e.target.value = rec.entityId || "";
             return;
           }
+          const other = ws.entities.find((o) => o !== rec && String(o.entityId || "").trim().toLowerCase() === eid);
+          if (other && eid !== String(rec.entityId || "").trim().toLowerCase()) {
+            const blank = !String(rec.spokenLabel || "").trim() && !(rec.standaloneForms || []).length && !(rec.forms || []).length;
+            if (rec._isNew && blank) {
+              // picked an entity that is already in the lexicon: open the saved one instead of a second copy
+              ws.entities.splice(idx, 1);
+              this._dirty.delete("ent:" + rec.id);
+              this._selectedEntIdx = ws.entities.indexOf(other);
+              this._entNotice = { id: other.id, kind: "open", eid };
+              this._entQuery = "";
+              this._entFilter = "all";
+              this._scrollToActive = true;
+            } else {
+              e.target.value = rec.entityId || "";
+              this._entNotice = { id: rec.id, kind: "taken", eid, otherId: other.id };
+            }
+            this._render();
+            return;
+          }
+          if (this._entNotice && this._entNotice.id === rec.id) this._entNotice = null;
           rec.entityId = eid;
           const dom = eid.split(".")[0];
           rec.domain = dom || rec.domain || "custom";
@@ -1650,6 +1778,33 @@ class LexiAssistPanel extends HTMLElement {
       };
     }
 
+    // search + sort in Groups, Attributes, Commands
+    $$("[data-list-q]").forEach((inp) => {
+      inp.oninput = (e) => {
+        const kind = inp.getAttribute("data-list-q");
+        this._listQ[kind] = e.target.value;
+        const pos = e.target.selectionStart;
+        this._render();
+        const again = this.shadowRoot.querySelector('[data-list-q="' + kind + '"]');
+        if (again) {
+          again.focus();
+          try { again.setSelectionRange(pos, pos); } catch {}
+        }
+      };
+    });
+    $$("[data-list-clear]").forEach((b) => {
+      b.onclick = () => { this._listQ[b.getAttribute("data-list-clear")] = ""; this._render(); };
+    });
+    $$("[data-list-sort]").forEach((sel) => {
+      sel.onchange = (e) => {
+        this._listSort[sel.getAttribute("data-list-sort")] = e.target.value;
+        try {
+          window.localStorage.setItem("lexi_assist_list_sort", JSON.stringify(this._listSort));
+        } catch {}
+        this._render();
+      };
+    });
+
     // Group Commands tab
     const newGrpBtn = $("newGrpBtn");
     if (newGrpBtn) {
@@ -1666,6 +1821,8 @@ class LexiAssistPanel extends HTMLElement {
           createdAt: Date.now(),
         });
         this._markDirty("grp", ws.groupCommands[0]);
+        this._listQ.grp = "";
+        this._scrollToActive = true;
         this._selectedGrpIdx = 0;
         this._grpEntitySearch = "";
         this._render();
@@ -2041,6 +2198,44 @@ class LexiAssistPanel extends HTMLElement {
     return { errors, warnings };
   }
 
+  /** Search box and sort select for the Groups, Attributes and Commands lists. */
+  _renderListTools(kind, sorts) {
+    const q = this._listQ[kind] || "";
+    return `<input type="search" data-list-q="${kind}" value="${this._escapeHtml(q)}" placeholder="🔍 ${this._escapeHtml(this._t("list.search_ph"))}" aria-label="${this._escapeHtml(this._t("list.search_ph"))}" style="width:200px;padding:6px 10px;font-size:12px;" />
+      <label style="margin:0;white-space:nowrap;">${this._escapeHtml(this._t("sort.label"))}</label>
+      <select data-list-sort="${kind}" style="width:auto;min-width:150px;padding:6px 10px;font-size:12px;">
+        ${sorts.map((v) => `<option value="${v}" ${this._listSort[kind] === v ? "selected" : ""}>${this._escapeHtml(this._t("sort." + v))}</option>`).join("")}
+      </select>`;
+  }
+
+  _renderListNone(kind) {
+    return `<div style="padding:24px;text-align:center;" class="muted">${this._escapeHtml(this._t("ent.search_none", { q: (this._listQ[kind] || "").trim() }))}<div style="margin-top:10px;"><button class="btn btn-sec btn-sm" data-list-clear="${kind}">${this._escapeHtml(this._t("ent.search_clear"))}</button></div></div>`;
+  }
+
+  /** Filter and sort records of one list; returns [{rec, idx}]. */
+  _filterSortList(kind, records, fields, name) {
+    const q = (this._listQ[kind] || "").trim();
+    const total = records.length;
+    const out = records
+      .map((rec, idx) => ({ rec, idx }))
+      .filter(({ rec }) => !q || rec._isNew || smartScore(q, fields(rec)) > 0);
+    const byName = (a, b) => name(a.rec).localeCompare(name(b.rec), undefined, { sensitivity: "base" });
+    const ts = (x) => this._getEntityTimestamp(x.rec, x.idx, total);
+    const mode = this._listSort[kind];
+    if (mode === "newest") out.sort((a, b) => ts(b) - ts(a));
+    else if (mode === "oldest") out.sort((a, b) => ts(a) - ts(b));
+    else if (mode === "name_asc") out.sort(byName);
+    else if (mode === "name_desc") out.sort((a, b) => byName(b, a));
+    else if (mode === "entity_asc") out.sort((a, b) => String(a.rec.entityId || "").localeCompare(String(b.rec.entityId || "")) || byName(a, b));
+    else if (mode === "size_desc") out.sort((a, b) => (b.rec.entityIds || []).length - (a.rec.entityIds || []).length || byName(a, b));
+    return out;
+  }
+
+  _liveName(entityId) {
+    const live = this._getLiveEntities().find((x) => x.entity_id === entityId);
+    return live ? live.friendly_name + " " + (live.area || "") : "";
+  }
+
   _groupName(g) {
     return (g.phrases && g.phrases[0]) || g.name || this._t("grp.untitled");
   }
@@ -2219,7 +2414,19 @@ class LexiAssistPanel extends HTMLElement {
 
   _renderAttributesTab(ws) {
     const cmds = ws.attributeCommands || [];
-    const active = cmds[this._selectedAttrIdx] || cmds[0] || null;
+    const shown = this._filterSortList(
+      "attr",
+      cmds,
+      (c) => [
+        [this._attrName(c), 3],
+        [(c.phrases || []).join(" "), 2],
+        [this._liveName(c.entityId), 1.5],
+        [[c.entityId || "", c.callService || ""].join(" "), 1],
+      ],
+      (c) => this._attrName(c)
+    );
+    const selVisible = shown.some(({ idx }) => idx === this._selectedAttrIdx);
+    const active = (selVisible ? cmds[this._selectedAttrIdx] : shown[0] && shown[0].rec) || null;
     const activeIdx = active ? cmds.indexOf(active) : -1;
     if (activeIdx >= 0) this._selectedAttrIdx = activeIdx;
     const k = (v) => this._escapeHtml(JSON.stringify(v));
@@ -2284,11 +2491,14 @@ class LexiAssistPanel extends HTMLElement {
     return `
       <div class="row toolbar">
         <div class="muted" style="flex:1;min-width:240px;">${this._escapeHtml(this._t("attr.intro"))}</div>
-        <button class="btn" id="newAttrBtn">+ ${this._escapeHtml(this._t("attr.new"))}</button>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          ${this._renderListTools("attr", ["newest", "oldest", "name_asc", "name_desc", "entity_asc"])}
+          <button class="btn" id="newAttrBtn">+ ${this._escapeHtml(this._t("attr.new"))}</button>
+        </div>
       </div>
       <div class="split">
         <div class="card list-card">
-          ${cmds.length === 0 ? '<div style="padding:24px;text-align:center;" class="muted">' + this._escapeHtml(this._t("attr.empty_list")) + "</div>" : cmds.map((c, idx) => `
+          ${cmds.length === 0 ? '<div style="padding:24px;text-align:center;" class="muted">' + this._escapeHtml(this._t("attr.empty_list")) + "</div>" : !shown.length ? this._renderListNone("attr") : shown.map(({ rec: c, idx }) => `
             <button class="list-btn ${idx === activeIdx ? "active" : ""}" data-select-attr="${idx}">
               <div style="font-weight:600;font-size:13px;">${this._escapeHtml(this._attrName(c))}${c._copyOf ? '<span class="badge badge-copy">' + this._escapeHtml(this._t("common.copy_badge")) + "</span>" : ""}${this._attrIncomplete(c) ? '<span class="badge badge-copy">' + this._escapeHtml(this._t("attr.incomplete")) + "</span>" : ""}${c.enabled === false ? '<span class="badge">' + this._escapeHtml(this._t("attr.disabled")) + "</span>" : ""}</div>
               <div class="mono muted">${this._escapeHtml(c.entityId || "—")}</div>
@@ -2480,6 +2690,30 @@ class LexiAssistPanel extends HTMLElement {
     const domainActions = active
       ? (ws.actions || []).filter((a) => a.intentType === "service" && (a.domains || []).includes(active.domain))
       : [];
+    const idCount = new Map();
+    allEntities.forEach((e) => {
+      const id = String(e.entityId || "").trim().toLowerCase();
+      if (id) idCount.set(id, (idCount.get(id) || 0) + 1);
+    });
+    const isDup = (e) => (idCount.get(String(e.entityId || "").trim().toLowerCase()) || 0) > 1;
+    const entLabel = (e) => (e.friendlyName || e.entityId) + ((e.standaloneForms || []).length ? " – " + e.standaloneForms.slice(0, 2).join(", ") : "");
+    let notice = "";
+    if (active) {
+      const n = this._entNotice && this._entNotice.id === active.id ? this._entNotice : null;
+      const others = isDup(active)
+        ? allEntities.filter((o) => o !== active && String(o.entityId || "").trim().toLowerCase() === String(active.entityId || "").trim().toLowerCase())
+        : [];
+      const gotoBtn = (o) => `<button class="btn btn-sec btn-sm" data-goto-ent="${this._escapeHtml(o.id)}" style="margin:6px 6px 0 0;">${this._escapeHtml(this._t("ent.open_other", { name: entLabel(o) }))}</button>`;
+      if (n && n.kind === "open") {
+        notice = `<div class="slot-box notice-ok" style="margin:0 0 14px;">${this._escapeHtml(this._t("ent.already_open", { id: n.eid }))}</div>`;
+      } else if (n && n.kind === "taken") {
+        const o = allEntities.find((x) => x.id === n.otherId);
+        notice = `<div class="slot-box notice-warn" style="margin:0 0 14px;">${this._escapeHtml(this._t("ent.already_taken", { id: n.eid, name: o ? entLabel(o) : n.eid }))}${o ? "<div>" + gotoBtn(o) + "</div>" : ""}</div>`;
+      }
+      if (others.length && !active._copyOf) {
+        notice += `<div class="slot-box notice-warn" style="margin:0 0 14px;">${this._escapeHtml(this._t("ent.dup_here"))}<div>${others.map(gotoBtn).join("")}</div></div>`;
+      }
+    }
     const modeName = (m) =>
       m === "passive" ? this._t("mode.passive_short") : m === "direct" ? this._t("mode.direct_short") : this._t("mode.active_short");
 
@@ -2512,7 +2746,7 @@ class LexiAssistPanel extends HTMLElement {
             ? '<div style="padding:24px;text-align:center;" class="muted">' + this._escapeHtml(this._t("ent.search_none", { q: query })) + '<div style="margin-top:10px;"><button class="btn btn-sec btn-sm" id="entSearchClear">' + this._escapeHtml(this._t("ent.search_clear")) + "</button></div></div>"
             : '<div style="padding:24px;text-align:center;" class="muted">' + this._escapeHtml(this._t("ent.empty_list")) + "</div>") : list.map(({ ent, idx }) => `
             <button class="list-btn ${idx === activeIdx ? "active" : ""}" data-select-ent="${idx}">
-              <div style="font-weight:600;font-size:13px;">${this._escapeHtml(ent.friendlyName || ent.entityId || this._t("ent.new"))}${ent._isNew ? '<span class="badge badge-copy">' + this._escapeHtml(this._t("common.new_badge")) + "</span>" : ""}${ent._copyOf ? '<span class="badge badge-copy">' + this._escapeHtml(this._t("common.copy_badge")) + "</span>" : ""}</div>
+              <div style="font-weight:600;font-size:13px;">${this._escapeHtml(ent.friendlyName || ent.entityId || this._t("ent.new"))}${ent._isNew ? '<span class="badge badge-copy">' + this._escapeHtml(this._t("common.new_badge")) + "</span>" : ""}${ent._copyOf ? '<span class="badge badge-copy">' + this._escapeHtml(this._t("common.copy_badge")) + "</span>" : ""}${isDup(ent) ? '<span class="badge badge-dup" title="' + this._escapeHtml(this._t("ent.dup_here")) + '">' + this._escapeHtml(this._t("ent.dup_badge")) + "</span>" : ""}</div>
               <div class="mono muted">${this._escapeHtml(ent.entityId)}</div>
               <div class="muted" style="margin-top:3px;">${this._escapeHtml(modeName(ent.mode))} · ${this._escapeHtml((ent.standaloneForms || []).join(", "))}</div>
             </button>`).join("")}
@@ -2531,6 +2765,7 @@ class LexiAssistPanel extends HTMLElement {
               </div>
             </div>
             ${active._copyOf ? '<div class="slot-box" style="margin:0 0 14px;border-color:#d97706;">' + this._escapeHtml(this._t("ent.copy_hint")) + "</div>" : ""}
+            ${notice}
             ${active._isNew ? '<div class="slot-box" style="margin:0 0 14px;">' + this._escapeHtml(this._t("ent.new_hint")) + "</div>" : ""}
             <div class="grid2" style="margin-bottom:14px;">
               <div><label>Entity ID</label>${this._renderEntityPicker(`data-ent-edit="${activeIdx}" data-field="entityId"`, active.entityId, this._t("ent.picker_ph"))}</div>
@@ -2588,9 +2823,22 @@ class LexiAssistPanel extends HTMLElement {
 
   _renderGroupsTab(ws) {
     const groups = ws.groupCommands || [];
-    const active = groups[this._selectedGrpIdx] || groups[0] || null;
-    const activeIdx = active ? groups.indexOf(active) : -1;
     const actionLabel = (act) => this._t("grp.act_" + act);
+    const shown = this._filterSortList(
+      "grp",
+      groups,
+      (g) => [
+        [[...(g.phrases || []), g.name || ""].join(" "), 3],
+        [actionLabel(groupAction(g)), 1.5],
+        [(g.entityIds || []).map((id) => this._liveName(id)).join(" "), 1.5],
+        [(g.entityIds || []).join(" "), 1],
+      ],
+      (g) => this._groupName(g)
+    );
+    const selVisible = shown.some(({ idx }) => idx === this._selectedGrpIdx);
+    const active = (selVisible ? groups[this._selectedGrpIdx] : shown[0] && shown[0].rec) || null;
+    const activeIdx = active ? groups.indexOf(active) : -1;
+    if (activeIdx >= 0) this._selectedGrpIdx = activeIdx;
     const domainsOf = (g) => [...new Set((g.entityIds || []).map((id) => id.split(".")[0]))].join(", ");
     // domain filter: only domains that exist in this Home Assistant
     const counts = {};
@@ -2603,12 +2851,15 @@ class LexiAssistPanel extends HTMLElement {
     return `
       <div class="row toolbar">
         <div class="muted" style="flex:1;min-width:240px;">${this._escapeHtml(this._t("grp.intro"))}</div>
-        <button class="btn" id="newGrpBtn">+ ${this._escapeHtml(this._t("grp.new"))}</button>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          ${this._renderListTools("grp", ["newest", "oldest", "name_asc", "name_desc", "size_desc"])}
+          <button class="btn" id="newGrpBtn">+ ${this._escapeHtml(this._t("grp.new"))}</button>
+        </div>
       </div>
 
       <div class="split">
         <div class="card list-card">
-          ${groups.length === 0 ? '<div style="padding:24px;text-align:center;" class="muted">' + this._escapeHtml(this._t("grp.empty_list")) + "</div>" : groups.map((grp, idx) => `
+          ${groups.length === 0 ? '<div style="padding:24px;text-align:center;" class="muted">' + this._escapeHtml(this._t("grp.empty_list")) + "</div>" : !shown.length ? this._renderListNone("grp") : shown.map(({ rec: grp, idx }) => `
             <button class="list-btn ${idx === activeIdx ? "active" : ""}" data-select-grp="${idx}">
               <div style="font-weight:600;font-size:13px;"><span data-grp-title="${idx}">${this._escapeHtml((grp.phrases && grp.phrases[0]) || grp.name || this._t("grp.untitled"))}</span>${grp._copyOf ? '<span class="badge badge-copy">' + this._escapeHtml(this._t("common.copy_badge")) + "</span>" : ""}</div>
               <div class="muted" style="margin-top:2px;">${this._escapeHtml(actionLabel(groupAction(grp)))} · <span data-grp-count="${idx}">${this._escapeHtml(this._t("grp.entity_count", { count: (grp.entityIds || []).length }))}</span></div>
@@ -2679,11 +2930,25 @@ class LexiAssistPanel extends HTMLElement {
   }
 
   _renderCommandsTab(ws) {
-    const domains = this._commandListDomains(ws);
+    const allDomains = this._commandListDomains(ws);
     const sel = this._cmdDomain;
-    const others = this._commandDomains().filter((d) => !domains.includes(d));
+    const cmdCount = (dom) => (ws.actions || []).filter((a) => (a.domains || []).includes(dom)).length;
+    const q = (this._listQ.cmd || "").trim();
+    let domains = allDomains.filter(
+      (dom) =>
+        !q ||
+        smartScore(q, [
+          [dom, 3],
+          [(ws.actions || []).filter((a) => (a.domains || []).includes(dom)).map((a) => [...(a.phrases || []), a.name || "", a.service || ""].join(" ")).join(" "), 2],
+        ]) > 0
+    );
+    const sortMode = this._listSort.cmd;
+    if (sortMode === "domain_asc") domains = [...domains].sort((a, b) => a.localeCompare(b));
+    else if (sortMode === "domain_desc") domains = [...domains].sort((a, b) => b.localeCompare(a));
+    else if (sortMode === "count_desc") domains = [...domains].sort((a, b) => cmdCount(b) - cmdCount(a) || a.localeCompare(b));
+    const others = this._commandDomains().filter((d) => !allDomains.includes(d));
     const listItem = (dom) => {
-      const count = (ws.actions || []).filter((a) => (a.domains || []).includes(dom)).length;
+      const count = cmdCount(dom);
       return `<button class="list-btn ${dom === sel ? "active" : ""}" data-cmd-dom="${this._escapeHtml(dom)}">
         <div style="font-weight:600;font-size:13px;" class="mono">${this._escapeHtml(dom)}<span class="badge">${count}</span></div>
         <div class="muted" style="margin-top:3px;" id="cmd-prev-${this._escapeHtml(dom)}">${this._escapeHtml(this._commandPreview(ws, dom) || this._t("cmd.click_assign"))}</div>
@@ -2692,7 +2957,10 @@ class LexiAssistPanel extends HTMLElement {
     return `
       <div class="row toolbar">
         <div class="muted" style="flex:1;min-width:240px;">${this._escapeHtml(this._t("cmd.intro"))}</div>
-        <button class="btn" id="newCmdBtn">+ ${this._escapeHtml(this._t("cmd.new"))}</button>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          ${this._renderListTools("cmd", ["default", "domain_asc", "domain_desc", "count_desc"])}
+          <button class="btn" id="newCmdBtn">+ ${this._escapeHtml(this._t("cmd.new"))}</button>
+        </div>
       </div>
       <div class="split">
         <div class="card list-card">
@@ -2700,7 +2968,7 @@ class LexiAssistPanel extends HTMLElement {
             <div style="font-weight:600;font-size:13px;">⚙ ${this._escapeHtml(this._t("set.engine_title"))}</div>
             <div class="muted" style="margin-top:3px;">${this._escapeHtml(this._t("set.lang_title"))}</div>
           </button>
-          ${domains.map(listItem).join("")}
+          ${domains.length ? domains.map(listItem).join("") : this._renderListNone("cmd")}
           <div style="padding:12px 14px;">
             <label>+ ${this._escapeHtml(this._t("cmd.other_domain"))}</label>
             <select id="cmdAddDomain"><option value="">—</option>${others.map((d) => '<option value="' + this._escapeHtml(d) + '">' + this._escapeHtml(d) + "</option>").join("")}</select>

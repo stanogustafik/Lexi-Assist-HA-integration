@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.0b2 (beta)
+
+Same as 1.4.0b1 plus the fixes and improvements of the stable **1.3.6** (below):
+- An entity can be in a dictionary's list only once: picking one that is already there opens the saved one; duplicates are marked.
+- The lists keep their scroll position.
+- Search and sorting in Group Commands, Attribute Commands and Commands.
+
 ## 1.4.0b1 (beta)
 
 Beta release: HACS shows it only when *Show beta versions* is on for LexiAssist. The stable 1.3.x line continues.
@@ -15,6 +22,15 @@ Beta release: HACS shows it only when *Show beta versions* is on for LexiAssist.
 
 ### Upgrading
 - Nothing is converted: your current workspace becomes your first dictionary (named after its language, e.g. *Môj slovník*, *My dictionary*; active) and keeps its storage file, so going back to 1.3.x still works. Other dictionaries are stored in `.storage/lexi_assist_dict_*`, the list in `.storage/lexi_assist_library`.
+## 1.3.6
+
+### New
+- **An entity can be in the list only once.** When you pick an entity that is already in the lexicon (for example after **+ New Entity**), LexiAssist does not create a second copy: it opens the saved one, scrolls the list to it and says *this entity is already in the lexicon*. Changing the Entity ID of an existing item to an entity that is already used is undone, with a link to the item that has it. The entity picker marks entities that are already added. Entities that are already in the list twice (from older versions) get a red **duplicate** badge and a note with links to the other copies; **Save & Rebuild** still refuses to save them. Using an entity in group commands is not affected.
+- **Search and sorting in Group Commands, Attribute Commands and Commands**, like in Entities. Group commands can be sorted by newest / oldest, name or number of entities; attribute commands by newest / oldest, name or entity; command domains by default order, domain A–Z / Z–A or number of commands. The chosen sorting is remembered.
+
+### Fixes
+- **The list keeps its place.** Clicking an item, or changing a field in the editor, no longer scrolls the list back to the top. Each tab remembers its own scroll position.
+- A field that loses focus while the panel is redrawn could apply its change to a different item; this is now ignored.
 
 ## 1.3.5
 
