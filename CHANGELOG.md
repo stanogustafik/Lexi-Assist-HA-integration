@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.0b4 (beta)
+
+Includes everything from **1.3.7** (Russian, Ukrainian, Spanish and Portuguese starter packs, alphabetical language lists, plural forms of numbers, spoken name fills the aliases). The sandbox voice language list has the new languages too.
+
+### Changes
+- **Confirmations and renaming inside the panel** instead of the browser's pop-up windows: discarding unsaved changes, renaming and deleting a dictionary, removing a missing entity. **Enter** confirms, **Esc** cancels; for actions that delete something, the focus starts on **Cancel** and the confirm button is red.
+- **Better name for a new dictionary.** The *Name* field is filled in for you: *New dictionary*, *Copy – My dictionary* for a copy in the same language, or *My dictionary (CS)* for a copy in another language. It follows the choice of language and starting point until you type your own name.
+- **Correct plural forms** also in the dictionary list (*1 entita · 2 skupiny · 5 atribútov*) and in the removal confirmation (*1 použitie*, *2 použitia*, *5 použití*).
+
 ## 1.4.0b3 (beta)
 
 ### New

@@ -634,19 +634,65 @@ class LexiAssistPanel extends HTMLElement {
   }
 
   /** Leaving the opened dictionary with unsaved changes asks first. */
-  _confirmLeave() {
-    return !this._hasUnsaved() || window.confirm(this._t("dict.discard_confirm"));
+  async _confirmLeave() {
+    if (!this._hasUnsaved()) return true;
+    return this._ask({ message: this._t("dict.discard_confirm"), ok: this._t("dlg.discard"), danger: true });
+  }
+
+  /**
+   * In-panel replacement for the browser's confirm / prompt windows.
+   * Resolves to true/false, or with `input` to the entered text / null.
+   */
+  _ask(opts) {
+    if (this._dialog) this._dialog.resolve(this._dialog.value !== undefined ? null : false);
+    return new Promise((resolve) => {
+      this._dialog = { ...opts, value: opts.input !== undefined ? String(opts.input) : undefined, resolve: (v) => { this._dialog = null; resolve(v); } };
+      this._render();
+    });
+  }
+
+  _renderDialog() {
+    const d = this._dialog;
+    if (!d) return "";
+    return `<div class="backdrop dlg-backdrop"><div class="modal dlg" role="alertdialog" aria-modal="true">
+      ${d.title ? `<h2 style="margin:0 0 10px;font-size:16px;">${this._escapeHtml(d.title)}</h2>` : ""}
+      <div class="dlg-msg">${this._escapeHtml(d.message || "")}</div>
+      ${d.value !== undefined ? `<input id="dlgInput" style="margin-top:10px;" value="${this._escapeHtml(d.value)}" />` : ""}
+      <div class="dlg-actions">
+        <button class="btn btn-sec btn-sm" id="dlgCancel">${this._escapeHtml(this._t("dlg.cancel"))}</button>
+        <button class="btn btn-sm ${d.danger ? "btn-danger-solid" : ""}" id="dlgOk">${this._escapeHtml(d.ok || this._t("dlg.ok"))}</button>
+      </div>
+    </div></div>`;
+  }
+
+  _bindDialog() {
+    const d = this._dialog;
+    if (!d) return;
+    const root = this.shadowRoot;
+    const inp = root.getElementById("dlgInput");
+    const answer = (yes) => {
+      d.resolve(d.value !== undefined ? (yes ? d.value : null) : Boolean(yes));
+      this._render();
+    };
+    if (inp) inp.oninput = () => (d.value = inp.value);
+    root.getElementById("dlgOk").onclick = () => answer(true);
+    root.getElementById("dlgCancel").onclick = () => answer(false);
+    root.querySelector(".dlg").onkeydown = (e) => {
+      if (e.key === "Escape") { e.preventDefault(); answer(false); }
+      else if (e.key === "Enter" && e.target === inp) { e.preventDefault(); answer(true); }
+    };
+    if (inp) { inp.focus(); inp.select(); } else root.getElementById(d.danger ? "dlgCancel" : "dlgOk").focus();
   }
 
   async _openDict(id) {
     if (!id || id === this._editingId) return;
-    if (!this._confirmLeave()) { this._render(); return; }
+    if (!(await this._confirmLeave())) { this._render(); return; }
     this._savedSnapshot = this._snapshot(); // discard: the server copy is loaded next
     await this._dictAction("open", { dictionary_id: id });
   }
 
   async _createDict(opts) {
-    if (!this._confirmLeave()) return;
+    if (!(await this._confirmLeave())) return;
     this._savedSnapshot = this._snapshot();
     const res = await this._dictAction("create", opts);
     if (res) {
@@ -768,7 +814,7 @@ class LexiAssistPanel extends HTMLElement {
   async _entityFix(action, extra = {}) {
     if (!this._hass) return;
     const edits = action === "replace" || action === "remove";
-    if (edits && this._hasUnsaved() && !window.confirm(this._t("watch.unsaved_confirm"))) return;
+    if (edits && this._hasUnsaved() && !(await this._ask({ message: this._t("watch.unsaved_confirm"), ok: this._t("dlg.continue"), danger: true }))) return;
     try {
       const res = await this._hass.callWS({ type: "lexi_assist/entity_fix", action, ...extra });
       this._applyDicts(res);
@@ -812,9 +858,9 @@ class LexiAssistPanel extends HTMLElement {
       }
       this._entityFix("replace", { entity_id: m.entityId, new_entity_id: target });
     }));
-    $$("[data-fix-remove]").forEach((b) => (b.onclick = () => {
+    $$("[data-fix-remove]").forEach((b) => (b.onclick = async () => {
       const m = at(b, "data-fix-remove");
-      if (window.confirm(this._t("watch.remove_confirm", { id: m.entityId, count: m.refs.length }))) this._entityFix("remove", { entity_id: m.entityId });
+      if (await this._ask({ message: this._t("watch.remove_confirm", { id: m.entityId, count: m.refs.length }), ok: this._t("common.remove"), danger: true })) this._entityFix("remove", { entity_id: m.entityId });
     }));
     $$("[data-fix-ignore]").forEach((b) => (b.onclick = () => this._entityFix("ignore", { entity_id: at(b, "data-fix-ignore").entityId })));
     $$("[data-fix-unignore]").forEach((b) => (b.onclick = () => this._entityFix("unignore", { entity_id: at(b, "data-fix-unignore").entityId })));
@@ -837,10 +883,25 @@ class LexiAssistPanel extends HTMLElement {
     </div>`;
   }
 
+  _dictFormLang() {
+    return this._dictForm.language || ((this._detectedLanguage || {}).base_code) || (this._dictInfo() || {}).language || "en";
+  }
+
+  /** Name offered in the New dictionary form until the user types their own. */
+  _suggestDictName() {
+    const f = this._dictForm;
+    const cur = this._dictInfo() || {};
+    const lang = this._dictFormLang();
+    if (f.mode === "duplicate" && cur.name) {
+      return lang !== cur.language ? cur.name + " (" + String(lang).toUpperCase() + ")" : this._t("dict.copy_name", { name: cur.name });
+    }
+    return this._t("dict.default_new");
+  }
+
   _renderDictsModal() {
     const f = this._dictForm;
     const langs = (this._availableLanguages || []).filter((l) => l.code !== "custom");
-    const formLang = f.language || ((this._detectedLanguage || {}).base_code) || (this._dictInfo() || {}).language || "en";
+    const formLang = this._dictFormLang();
     const knownLang = langs.some((l) => l.code === formLang);
     const cur = this._dictInfo() || {};
     return `<div class="backdrop"><div class="modal" role="dialog" aria-modal="true" style="max-width:820px;">
@@ -851,7 +912,7 @@ class LexiAssistPanel extends HTMLElement {
         <tbody>${this._dicts.map((d) => `<tr ${d.id === this._editingId ? 'class="dict-open"' : ""}>
           <td><strong>${this._escapeHtml(d.name)}</strong>${d.id === this._editingId ? ' <span class="badge">' + this._escapeHtml(this._t("dict.opened_badge")) + "</span>" : ""}</td>
           <td>${this._escapeHtml(String(d.language || "").toUpperCase())}</td>
-          <td class="muted">${this._escapeHtml(this._t("dict.content", { e: d.entityCount, g: d.groupCount, a: d.attributeCount }))}</td>
+          <td class="muted">${this._escapeHtml([this._t("dict.content_e", { count: d.entityCount }), this._t("dict.content_g", { count: d.groupCount }), this._t("dict.content_a", { count: d.attributeCount })].join(" · "))}</td>
           <td><label style="margin:0;display:flex;align-items:center;gap:6px;font-weight:normal;"><input type="checkbox" style="width:auto;" data-dict-active="${this._escapeHtml(d.id)}" ${d.active ? "checked" : ""} /> ${this._escapeHtml(this._t(d.active ? "dict.active" : "dict.inactive"))}</label></td>
           <td style="white-space:nowrap;text-align:right;">
             ${d.id === this._editingId ? "" : `<button class="btn btn-xs" data-dict-open="${this._escapeHtml(d.id)}">${this._escapeHtml(this._t("dict.open"))}</button>`}
@@ -865,7 +926,7 @@ class LexiAssistPanel extends HTMLElement {
       <div class="card" style="margin-top:14px;">
         <h3 style="margin:0 0 10px;font-size:14px;">${this._escapeHtml(this._t("dict.new_title"))}</h3>
         <div class="grid2">
-          <div><label>${this._escapeHtml(this._t("dict.new_name"))}</label><input id="dictNewName" value="${this._escapeHtml(f.name)}" placeholder="${this._escapeHtml(this._t("dict.new_name_ph"))}" /></div>
+          <div><label>${this._escapeHtml(this._t("dict.new_name"))}</label><input id="dictNewName" value="${this._escapeHtml(f.nameTouched ? f.name : this._suggestDictName())}" placeholder="${this._escapeHtml(this._t("dict.new_name_ph"))}" /></div>
           <div><label>${this._escapeHtml(this._t("dict.new_lang"))}</label>
             <select id="dictNewLang">
               ${langs.map((l) => `<option value="${l.code}" ${l.code === formLang ? "selected" : ""}>${this._escapeHtml(l.label)}</option>`).join("")}
@@ -904,14 +965,15 @@ class LexiAssistPanel extends HTMLElement {
     if (this._modal !== "dicts") return;
     const f = this._dictForm;
     const nm = $("dictNewName");
-    if (nm) nm.oninput = (e) => (f.name = e.target.value);
+    if (nm) nm.oninput = (e) => { f.name = e.target.value; f.nameTouched = Boolean(f.name.trim()); };
+    const refreshName = () => { if (nm && !f.nameTouched) nm.value = this._suggestDictName(); };
     const lg = $("dictNewLang");
-    if (lg) lg.onchange = (e) => (f.language = e.target.value);
-    $$('input[name="dictMode"]').forEach((r) => (r.onchange = () => (f.mode = r.value)));
+    if (lg) lg.onchange = (e) => { f.language = e.target.value; refreshName(); };
+    $$('input[name="dictMode"]').forEach((r) => (r.onchange = () => { f.mode = r.value; refreshName(); }));
     const create = $("dictCreateBtn");
     if (create) create.onclick = () => {
       const language = f.language || (lg && lg.value) || "";
-      this._createDict({ mode: f.mode, language, name: f.name.trim(), source_id: f.mode === "duplicate" ? this._editingId : undefined });
+      this._createDict({ mode: f.mode, language, name: (nm ? nm.value : f.name).trim() || this._suggestDictName(), source_id: f.mode === "duplicate" ? this._editingId : undefined });
     };
     const imp = $("dictImportFile");
     if (imp) imp.onchange = (e) => { const file = e.target.files && e.target.files[0]; if (file) this._importDict(file); };
@@ -921,15 +983,15 @@ class LexiAssistPanel extends HTMLElement {
       const d = this._dictInfo(b.getAttribute("data-dict-dup"));
       if (d) this._createDict({ mode: "duplicate", source_id: d.id, language: d.language, name: this._t("dict.copy_name", { name: d.name }) });
     }));
-    $$("[data-dict-rename]").forEach((b) => (b.onclick = () => {
+    $$("[data-dict-rename]").forEach((b) => (b.onclick = async () => {
       const d = this._dictInfo(b.getAttribute("data-dict-rename"));
-      const name = d && window.prompt(this._t("dict.rename_prompt"), d.name);
+      const name = d && (await this._ask({ title: this._t("dict.rename"), message: this._t("dict.rename_prompt"), input: d.name, ok: this._t("dict.rename") }));
       if (name && name.trim() && name.trim() !== d.name) this._dictAction("rename", { dictionary_id: d.id, name: name.trim() });
     }));
     $$("[data-dict-export]").forEach((b) => (b.onclick = () => this._exportDict(b.getAttribute("data-dict-export"))));
-    $$("[data-dict-delete]").forEach((b) => (b.onclick = () => {
+    $$("[data-dict-delete]").forEach((b) => (b.onclick = async () => {
       const d = this._dictInfo(b.getAttribute("data-dict-delete"));
-      if (!d || !window.confirm(this._t("dict.delete_confirm", { name: d.name }))) return;
+      if (!d || !(await this._ask({ message: this._t("dict.delete_confirm", { name: d.name }), ok: this._t("dict.delete"), danger: true }))) return;
       if (d.id === this._editingId) this._savedSnapshot = this._snapshot();
       this._dictAction("delete", { dictionary_id: d.id });
     }));
@@ -1557,6 +1619,11 @@ class LexiAssistPanel extends HTMLElement {
           position: fixed; inset: 0; background: rgba(15, 23, 42, 0.55);
           display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 99;
         }
+        .dlg-backdrop { z-index: 120; }
+        .modal.dlg { max-width: 440px; }
+        .dlg-msg { font-size: 14px; line-height: 1.45; white-space: pre-wrap; }
+        .dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+        .btn.btn-danger-solid { background: #dc2626; border-color: #dc2626; color: #fff; }
         .modal {
           width: 100%; max-width: 760px; max-height: 88vh; overflow: auto;
           background: var(--card-background-color, #ffffff);
@@ -1654,10 +1721,12 @@ class LexiAssistPanel extends HTMLElement {
       ${this._modal === "savecheck" ? this._renderSaveCheckModal() : ""}
       ${this._modal === "dicts" ? this._renderDictsModal() : ""}
       ${this._modal === "entityfix" ? this._renderEntityFixModal() : ""}
+      ${this._renderDialog()}
     `;
 
     this._bindEvents(ws);
     this._bindPickers();
+    this._bindDialog();
     if (this._tab === "groups" && this.shadowRoot.getElementById("grpSelectedChips")) {
       this._updateGroupSelectedChipsDom(ws);
       this._updateGroupEntityPickerDom(ws);
