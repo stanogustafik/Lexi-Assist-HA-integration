@@ -12,12 +12,14 @@ from homeassistant.helpers.storage import Store
 from .const import (
     AUTOMATIONS_FILENAME,
     DOMAIN,
+    LEARN_STORAGE_KEY,
     LIBRARY_STORAGE_KEY,
     STORAGE_KEY,
     STORAGE_KEY_DICT_PREFIX,
     STORAGE_VERSION,
 )
 from .dictionaries import MAIN_ID, DictionaryLibrary
+from .learning import LearnBook
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -92,3 +94,28 @@ async def async_load_library(
             else:
                 _LOGGER.warning("LexiAssist: dictionary %s has no stored data, skipped", did)
     return DictionaryLibrary(meta, workspaces)
+
+
+# ---------- learning (1.4.0b5) ----------
+LEARN_SAVE_DELAY = 10
+
+
+def learn_store(hass: HomeAssistant) -> Store:
+    runtime = hass.data.setdefault(DOMAIN, {})
+    if "learn_store" not in runtime:
+        runtime["learn_store"] = Store(hass, STORAGE_VERSION, LEARN_STORAGE_KEY)
+    return runtime["learn_store"]
+
+
+async def async_load_learnbook(hass: HomeAssistant) -> LearnBook:
+    return LearnBook(await learn_store(hass).async_load())
+
+
+def get_learnbook(hass: HomeAssistant) -> LearnBook:
+    return hass.data[DOMAIN]["learnbook"]
+
+
+def schedule_learn_save(hass: HomeAssistant) -> None:
+    """Statistics change with every voice command: write at most every few seconds."""
+    book = get_learnbook(hass)
+    learn_store(hass).async_delay_save(book.to_dict, LEARN_SAVE_DELAY)

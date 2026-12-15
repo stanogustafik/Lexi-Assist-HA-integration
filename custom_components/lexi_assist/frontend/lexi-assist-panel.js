@@ -11,12 +11,16 @@ const _q = _ver ? "?v=" + encodeURIComponent(_ver) : "";
 // A top-level await delays the define, so those assignments landed on an un-upgraded element and
 // the panel stayed blank (1.3.0). The element is defined synchronously; helpers load in the background.
 let getCatalogOptions, getCatalogPhrases, translate, resolveUiLanguage, UI_LANGUAGES, hasLanguage;
-const _depsReady = Promise.all([import("./lexi-option-catalog.js" + _q), import("./lexi-i18n.js" + _q)]).then(
-  ([catalog, i18n]) => {
-    ({ getCatalogOptions, getCatalogPhrases } = catalog);
-    ({ translate, resolveUiLanguage, UI_LANGUAGES, hasLanguage } = i18n);
-  }
-);
+const _depsReady = Promise.all([
+  import("./lexi-option-catalog.js" + _q),
+  import("./lexi-i18n.js" + _q),
+  import("./lexi-learn.js" + _q),
+]).then(([catalog, i18n, learn]) => {
+  ({ getCatalogOptions, getCatalogPhrases } = catalog);
+  ({ translate, resolveUiLanguage, UI_LANGUAGES, hasLanguage } = i18n);
+  // 1.4.0b5: "✨ Learned" tab (learning mode + queue of sentences to learn)
+  learn.installLearn(LexiAssistPanel.prototype, { foldText, searchWords, tokenScore, groupAction });
+});
 
 const TEMP_SUFFIXES = ["°c", "°f", "°", "degrees", "degree", "stupňov", "stupne", "stupeň", "stupňů", "stupně", "stopni", "stopnie", "grad", "grade", "fok", "fokra", "stupnjeva", "stupnja", "градусов", "градуса", "градусів", "градуси", "graden", "degrés", "degré", "gradi", "grado"];
 const PCT_SUFFIXES = ["%", "percent", "percento", "percenta", "prozent", "procent", "procenta", "procentu", "posto", "százalék", "százalékra", "процентов", "процента", "відсотків", "відсотки", "pour cent", "per cento"];
@@ -284,10 +288,12 @@ class LexiAssistPanel extends HTMLElement {
 
   connectedCallback() {
     window.addEventListener("beforeunload", this._onBeforeUnload);
+    if (this._workspace && this._learnStartPolling) this._learnStartPolling();
   }
 
   disconnectedCallback() {
     window.removeEventListener("beforeunload", this._onBeforeUnload);
+    if (this._learnTimer) { clearInterval(this._learnTimer); this._learnTimer = null; }
   }
 
   /** Workspace as it would be saved (panel-only "_" keys left out). */
@@ -471,6 +477,7 @@ class LexiAssistPanel extends HTMLElement {
         this._detectedLanguage.preset_code ||
         "custom";
       this._render();
+      if (this._learnStartPolling) this._learnStartPolling();
     } catch (err) {
       this._statusMsg = this._t("status.load_error") + " " + (err.message || err);
       this._render();
@@ -1088,6 +1095,7 @@ class LexiAssistPanel extends HTMLElement {
         e,
         score: smartScore(query, [
           [e.friendly_name, 3],
+          [(e.aliases || []).join(" "), 2.5],
           [aliases.get(e.entity_id) || "", 2],
           [e.area, 1.5],
           [e.entity_id, 1],
@@ -1620,6 +1628,14 @@ class LexiAssistPanel extends HTMLElement {
           display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 99;
         }
         .dlg-backdrop { z-index: 120; }
+        .tab-count { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 9px; background: var(--primary-color, #0369a1); color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
+        .learn-mode { padding: 14px 16px !important; }
+        .learn-mode.on { border-color: #16a34a !important; background: rgba(22,163,74,0.08); }
+        .learn-cands { display: flex; flex-direction: column; gap: 6px; }
+        .learn-cand { display: flex; gap: 10px; align-items: flex-start; margin: 0; padding: 8px 10px; border: 1px solid var(--divider-color, #e2e8f0); border-radius: 8px; cursor: pointer; font-weight: normal; }
+        .learn-cand.sel { border-color: var(--primary-color, #0369a1); background: rgba(3,105,161,0.08); }
+        .ha-hits { border-top: 1px solid var(--divider-color, #e2e8f0); padding: 10px 12px; }
+        .ha-hit { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; font-size: 12px; }
         .modal.dlg { max-width: 440px; }
         .dlg-msg { font-size: 14px; line-height: 1.45; white-space: pre-wrap; }
         .dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
@@ -1699,11 +1715,12 @@ class LexiAssistPanel extends HTMLElement {
         <button class="tab ${this._tab === "commands" ? "active" : ""}" data-tab="commands">${this._escapeHtml(this._t("tab.commands"))} (${(ws.actions || []).length})</button>
         <button class="tab ${this._tab === "combinations" ? "active" : ""}" data-tab="combinations">${this._escapeHtml(this._t("tab.combinations"))} (${this._stats.phrase_count})</button>
         <button class="tab ${this._tab === "tester" ? "active" : ""}" data-tab="tester">${this._escapeHtml(this._t("tab.tester"))}</button>
+        <button class="tab ${this._tab === "learn" ? "active" : ""}" data-tab="learn">${this._escapeHtml(this._t("tab.learn"))}${this._learnOpenCount && this._learnOpenCount() ? ' <span class="tab-count">' + this._learnOpenCount() + "</span>" : ""}</button>
       </div>
       </div>
 
-      <div class="content ${["entities", "groups", "attributes", "commands"].includes(this._tab) || (this._tab === "combinations" && this._comboSubtab === "phrases") ? "fixed" : ""}">
-        <div class="stats">
+      <div class="content ${["entities", "groups", "attributes", "commands", "learn"].includes(this._tab) || (this._tab === "combinations" && this._comboSubtab === "phrases") ? "fixed" : ""}">
+        <div class="stats" ${this._tab === "learn" ? 'style="display:none"' : ""}>
           <div><div class="stat-label">${this._escapeHtml(this._t("stat.combinations"))}</div><div class="stat-val">${this._stats.phrase_count}</div><div class="muted">${this._escapeHtml(this._t("stat.compiled", { ms: this._stats.build_time_ms }))}</div></div>
           <div><div class="stat-label">${this._escapeHtml(this._t("stat.entities"))}</div><div class="stat-val">${(ws.entities || []).length}</div><div class="muted">${this._escapeHtml(this._t("stat.entity_split", { active: activeCount, direct: directCount, passive: passiveCount }))}</div></div>
           <div><div class="stat-label">${this._escapeHtml(this._t("stat.groups"))}</div><div class="stat-val">${(ws.groupCommands || []).length}</div><div class="muted">${this._escapeHtml(this._t("stat.groups_hint"))}</div></div>
@@ -1716,6 +1733,7 @@ class LexiAssistPanel extends HTMLElement {
         ${this._tab === "commands" ? this._renderCommandsTab(ws) : ""}
         ${this._tab === "combinations" ? this._renderCombinationsTab() : ""}
         ${this._tab === "tester" ? this._renderTesterTab() : ""}
+        ${this._tab === "learn" && this._renderLearnTab ? this._renderLearnTab() : ""}
       </div>
 
       ${this._modal === "savecheck" ? this._renderSaveCheckModal() : ""}
@@ -1801,6 +1819,28 @@ class LexiAssistPanel extends HTMLElement {
       };
     }
     $("saveBtn").onclick = () => this._saveWorkspace();
+    $$("[data-ha-add]").forEach((b) => (b.onclick = () => {
+      // Search hit from Home Assistant: a new item for it, ready for the spoken name.
+      const eid = b.getAttribute("data-ha-add");
+      const dom = eid.split(".")[0];
+      const meta = this._getLiveEntities().find((x) => x.entity_id === eid);
+      const mode = dom === "sensor" || dom === "binary_sensor" ? "passive" : this._isDirectDefaultDomain(dom) ? "direct" : "active";
+      const rec = {
+        id: "ent-" + Date.now(), entityId: eid, domain: dom, mode, friendlyName: meta ? meta.friendly_name : eid,
+        spokenLabel: "", areaId: null, forms: [], standaloneForms: [], customResponse: "", createdAt: Date.now(), enabled: true, _isNew: true,
+      };
+      if (mode === "direct") rec.directService = this._defaultDirectService(dom);
+      ws.entities.unshift(rec);
+      this._markDirty("ent", rec);
+      this._entNotice = null;
+      this._selectedEntIdx = 0;
+      this._entQuery = "";
+      this._entFilter = "all";
+      this._scrollToActive = true;
+      this._render();
+      const inp = this.shadowRoot.querySelector('input[data-ent-edit="0"][data-field="spokenLabel"]');
+      if (inp) inp.focus();
+    }));
     const newEntBtn = $("newEntBtn");
     if (newEntBtn) {
       newEntBtn.onclick = () => {
@@ -2286,6 +2326,7 @@ class LexiAssistPanel extends HTMLElement {
     if (realRunBtn) realRunBtn.onclick = () => this._runTest(true);
 
     this._bindDictEvents($, $$);
+    if (this._tab === "learn" && this._bindLearnEvents) this._bindLearnEvents();
     this._bindEntityFixEvents($, $$);
 
     // Modals
@@ -2884,6 +2925,17 @@ class LexiAssistPanel extends HTMLElement {
     });
   }
 
+  /** Entities of Home Assistant that match the search but are not in this dictionary yet (1.4.0b5). */
+  _renderHaHits(query, allEntities) {
+    if (!query) return "";
+    const have = new Set((allEntities || []).map((e) => String(e.entityId || "").toLowerCase()));
+    const hits = this._liveEntityMatches(query, { limit: 30 }).filter((e) => !have.has(e.entity_id)).slice(0, 6);
+    if (!hits.length) return "";
+    return `<div class="ha-hits"><div class="muted" style="font-weight:600;">${this._escapeHtml(this._t("ent.ha_hits"))}</div>
+      ${hits.map((e) => `<div class="ha-hit"><span><b>${this._escapeHtml(e.friendly_name || e.entity_id)}</b>${e.area ? ' <span class="muted">· ' + this._escapeHtml(e.area) + "</span>" : ""}<div class="mono muted">${this._escapeHtml(e.entity_id)}</div></span><button class="btn btn-sec btn-xs" data-ha-add="${this._escapeHtml(e.entity_id)}">+ ${this._escapeHtml(this._t("common.add"))}</button></div>`).join("")}
+    </div>`;
+  }
+
   _renderEntitiesTab(ws) {
     const allEntities = ws.entities || [];
     const total = allEntities.length;
@@ -3003,6 +3055,7 @@ class LexiAssistPanel extends HTMLElement {
               <div class="mono muted">${this._escapeHtml(ent.entityId)}</div>
               <div class="muted" style="margin-top:3px;">${this._escapeHtml(modeName(ent.mode))} · ${this._escapeHtml((ent.standaloneForms || []).join(", "))}</div>
             </button>`).join("")}
+          ${this._renderHaHits(query, allEntities)}
         </div>
 
         <div class="card editor-card">

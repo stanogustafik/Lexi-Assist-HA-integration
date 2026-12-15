@@ -2,6 +2,7 @@
 import json
 
 from lexi_assist.dictionaries import MAIN_ID, DictionaryLibrary
+from lexi_assist.learning import LearnBook, learn_reply, sentence_key
 from lexi_assist.language_presets import (
     apply_language_pack_to_workspace,
     build_initial_workspace,
@@ -9,6 +10,11 @@ from lexi_assist.language_presets import (
 )
 
 LIB = None
+BOOK = None
+SPEAKERS = [{"device_id": "sandbox_speaker", "name": "Reproduktor v obývačke (simulácia)"}]
+# Simulated AI agent: words that mean "on" / "off" in the sandbox languages.
+_ON = {"zapni", "zazni", "rozsviet", "zasviet", "pusti", "spusti", "nahod", "zapnout", "rozsvit", "wlacz", "einschalten", "an", "on", "enciende", "liga", "accendi", "allume", "aan", "включи", "увімкни"}
+_OFF = {"vypni", "zhasni", "vypnout", "zhasnout", "wylacz", "ausschalten", "aus", "off", "apaga", "desliga", "spegni", "eteins", "uit", "выключи", "вимкни"}
 
 
 def _stats(e):
@@ -23,13 +29,14 @@ def _stats(e):
 def _state():
     """Everything the sandbox keeps in localStorage (meta + every dictionary)."""
     LIB.take_dirty()
-    return {"meta": LIB.meta, "workspaces": LIB.workspaces}
+    return {"meta": LIB.meta, "workspaces": LIB.workspaces, "learn": BOOK.to_dict()}
 
 
 def init(stored_json, lang):
     """stored_json: {meta, workspaces} (1.4) or a single workspace (sandbox <= 1.3)."""
-    global LIB
+    global LIB, BOOK
     data = json.loads(stored_json) if stored_json else None
+    BOOK = LearnBook((data or {}).get("learn") if isinstance(data, dict) else None)
     if isinstance(data, dict) and "workspaces" in data:
         LIB = DictionaryLibrary(data.get("meta"), data["workspaces"])
     else:
@@ -79,6 +86,28 @@ def _speech(res, ctx):
             .replace("{option}", str(entry.get("option_label") or ""))
             .replace("{entity}", entity_id)
         )
+
+
+def _simulated_ai(text, ctx):
+    """A very small stand-in for an AI agent: on/off word + the device whose name fits best."""
+    words = sentence_key(text).split()
+    if any(w in _ON for w in words):
+        service = "turn_on"
+    elif any(w in _OFF for w in words):
+        service = "turn_off"
+    else:
+        return []  # a question: the AI would just answer it
+    best, best_score = None, 0
+    for e in ctx["ha_entities"]:
+        if e["domain"] not in ("light", "switch", "fan", "input_boolean", "media_player"):
+            continue
+        name = sentence_key(e["friendly_name"] + " " + e.get("area", "")).split()
+        score = sum(1 for w in words if len(w) > 3 and any(n[:4] == w[:4] for n in name))
+        if score > best_score:
+            best, best_score = e, score
+    if not best:
+        return []
+    return [{"service": best["domain"] + "." + service, "entity_ids": [best["entity_id"]]}]
 
 
 def handle(msg_json, ctx_json):
@@ -158,15 +187,47 @@ def handle(msg_json, ctx_json):
         res = e.match(msg["text"]) if e else {"matched": False, "no_dictionary": True}
         res["dictionary_id"] = did
         res["dictionary_name"] = (LIB.info(did) or {}).get("name", "") if did else ""
+        device = msg.get("device_id", "")
+        lang = msg.get("language") or ""
         if res.get("matched"):
+            BOOK.count("local")
             _speech(res, ctx)
             if res.get("service_call") and res["entry"]["intent_type"] != "query":
                 res["_execute"] = True
+        elif BOOK.is_learning(device):
+            BOOK.record(msg["text"], lang, "learn", device_id=device, dictionary_id=did or "")
+            BOOK.count("learn")
+            res["learned"] = True
+            res["speech"] = learn_reply(lang)
+        elif LIB.fallback_agent_id:
+            calls = _simulated_ai(msg["text"], ctx)
+            BOOK.record(msg["text"], lang, "ai", calls=calls, device_id=device, dictionary_id=did or "")
+            BOOK.count("ai")
+            res["ai_calls"] = calls
+        else:
+            BOOK.record(msg["text"], lang, "miss", device_id=device, dictionary_id=did or "")
+            BOOK.count("miss")
+        persist = True
         settings = (e.workspace if e else LIB.workspace()).get("settings", {})
         res["_settings"] = {
             "unknownResponse": settings.get("unknownResponse", ""),
             "fallbackAgentId": LIB.fallback_agent_id,
         }
+    elif t == "lexi_assist/learn":
+        # Mirrors ws_learn in websocket_api.py.
+        action = msg["action"]
+        if action == "list" and msg.get("since") is not None and msg["since"] == BOOK.seq:
+            return json.dumps({"seq": BOOK.seq, "unchanged": True, "mode": BOOK.mode_state()})
+        if action == "mode":
+            BOOK.set_mode(bool(msg.get("enabled")), msg.get("minutes") or 30, msg.get("device_id", ""), msg.get("device_name", ""))
+        elif action == "resolve":
+            BOOK.resolve(msg["item_id"], msg["resolution"], msg.get("info"))
+        elif action == "clear":
+            BOOK.clear(msg.get("status") or "added")
+        elif action == "forget_never":
+            BOOK.forget_never()
+        res = {**BOOK.payload(), "satellites": SPEAKERS}
+        persist = action != "list"
     elif t == "lexi_assist/dictionaries":
         action = msg["action"]
         did = msg.get("dictionary_id") or ""

@@ -32,7 +32,7 @@ from .const import (
 from .language_presets import async_detect_assistant_language, build_initial_workspace
 from .lexicon_engine import migrate_workspace
 from .entity_watch import async_setup_entity_watch
-from .storage import async_load_library, async_persist
+from .storage import async_load_library, async_load_learnbook, async_persist
 from .websocket_api import async_register_websocket_commands
 
 _LOGGER = logging.getLogger(__name__)
@@ -88,6 +88,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             _LOGGER.info("LexiAssist: converted set commands into attribute commands (%s)", did)
             library.mark_changed(did)
     hass.data[DOMAIN]["library"] = library
+    hass.data[DOMAIN]["learnbook"] = await async_load_learnbook(hass)
     # Compile the active dictionaries now, so the first voice command is instant.
     for did in library.active_ids():
         library.engine(did)

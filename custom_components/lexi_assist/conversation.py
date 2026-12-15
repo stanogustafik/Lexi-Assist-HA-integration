@@ -7,12 +7,14 @@ from typing import Literal
 
 from homeassistant.components import conversation
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import MATCH_ALL
-from homeassistant.core import HomeAssistant
+from homeassistant.const import ATTR_ENTITY_ID, EVENT_CALL_SERVICE, MATCH_ALL
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import intent
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN
+from .learning import learn_reply
+from .storage import schedule_learn_save
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -57,7 +59,11 @@ class LexiAssistConversationEntity(conversation.ConversationEntity):
             settings = engine.workspace.get("settings", {})
             result = engine.match(user_input.text)
 
+        book = self.hass.data[DOMAIN].get("learnbook")
         if result.get("matched"):
+            if book is not None:
+                book.count("local")
+                schedule_learn_save(self.hass)
             entry_info = result["entry"]
             service_call = result["service_call"]
             num_val = result.get("extracted_number")
@@ -114,19 +120,73 @@ class LexiAssistConversationEntity(conversation.ConversationEntity):
                 conversation_id=user_input.conversation_id,
             )
 
+        # Learning mode (1.4.0b5): an unknown sentence is written down, not executed and not sent to AI.
+        if book is not None and book.is_learning(user_input.device_id):
+            book.record(
+                user_input.text, user_input.language, "learn",
+                device_id=user_input.device_id or "", dictionary_id=_did or "",
+            )
+            book.count("learn")
+            schedule_learn_save(self.hass)
+            response = intent.IntentResponse(language=user_input.language)
+            response.async_set_speech(learn_reply(user_input.language))
+            return conversation.ConversationResult(
+                response=response,
+                conversation_id=user_input.conversation_id,
+            )
+
         fallback_agent = library.fallback_agent_id or self.entry.options.get(
             "fallback_agent_id", ""
         )
         if fallback_agent and fallback_agent != self.entity_id:
-            return await conversation.async_converse(
-                hass=self.hass,
-                text=user_input.text,
-                conversation_id=user_input.conversation_id,
-                context=user_input.context,
-                language=user_input.language,
-                agent_id=fallback_agent,
-                device_id=user_input.device_id,
+            # Watch which services the AI agent calls for this sentence (any agent: its tools run
+            # Home Assistant intents with our context), so the sentence can be learned later.
+            calls: list[dict] = []
+            context_id = user_input.context.id if user_input.context else None
+
+            @callback
+            def _on_call(event: Event) -> None:
+                ctx = event.context
+                if context_id is None or (ctx.id != context_id and ctx.parent_id != context_id):
+                    return
+                data = event.data.get("service_data") or {}
+                ids = data.get(ATTR_ENTITY_ID) or []
+                calls.append(
+                    {
+                        "service": f"{event.data.get('domain')}.{event.data.get('service')}",
+                        "entity_ids": [ids] if isinstance(ids, str) else list(ids),
+                    }
+                )
+
+            unsub = self.hass.bus.async_listen(EVENT_CALL_SERVICE, _on_call)
+            try:
+                ai_result = await conversation.async_converse(
+                    hass=self.hass,
+                    text=user_input.text,
+                    conversation_id=user_input.conversation_id,
+                    context=user_input.context,
+                    language=user_input.language,
+                    agent_id=fallback_agent,
+                    device_id=user_input.device_id,
+                )
+            finally:
+                unsub()
+            if book is not None:
+                book.record(
+                    user_input.text, user_input.language, "ai", calls=calls,
+                    device_id=user_input.device_id or "", dictionary_id=_did or "",
+                )
+                book.count("ai")
+                schedule_learn_save(self.hass)
+            return ai_result
+
+        if book is not None:
+            book.record(
+                user_input.text, user_input.language, "miss",
+                device_id=user_input.device_id or "", dictionary_id=_did or "",
             )
+            book.count("miss")
+            schedule_learn_save(self.hass)
 
         unknown_reply = settings.get(
             "unknownResponse", "Sorry, this command is not in my lexicon."

@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.4.0b5 (beta)
+
+### New
+- **🎓 Learning mode.** Sit next to a speaker and say your commands the way you naturally would. Turn it on in the new **✨ Learned** tab, for all speakers or just one, for 15, 30, 60 or 120 minutes (it switches itself off). Sentences LexiAssist does not know are **written down instead of executed** and not sent to the AI; the speaker answers *"Noted. Pick the entity in the LexiAssist panel."* Sentences it knows keep working as usual.
+- **✨ Learned tab.** Every sentence LexiAssist did not know shows up here: from learning mode, from the fallback AI agent (with what the AI actually did, e.g. `fan.turn_on → fan.ventilator_pracovna`), and sentences nobody understood. Pick the right device from the suggestions (what the AI controlled comes first, then the best name matches, including the aliases set in Home Assistant) and click **Add to dictionary**:
+  - the device name you used becomes an **alias** of the entity (the entity is added to the dictionary if it is not there yet),
+  - an unknown command word (*nahoď*) is added to the command, so it works for every device of that kind,
+  - if the dictionary has no command for that kind of device yet, a new one is created,
+  - when the AI switched several devices with one sentence, it can become a **group command**,
+  - for scenes, scripts and buttons the whole sentence becomes a direct phrase.
+  
+  Next time the same sentence is handled locally, instantly. Items can also be skipped, sent back, deleted, or marked **never offer again**. Questions the AI only answered (no device controlled) are kept apart under *Questions for AI*.
+- **Statistics:** how many commands in the last 7 days were handled locally, by the AI, recorded in learning mode or not understood, and how many sentences you have taught. They are shown in the ✨ tab (the numbers row above the tabs is hidden there).
+- The ✨ tab shows how many sentences are waiting.
+
+### Changes
+- **Entity search:** the search box says *Find in this dictionary*; below the list it also shows matching Home Assistant entities that are not in the dictionary yet, each with **+ Add**. Search also matches the aliases set in Home Assistant.
+- Sandbox: a simulated speaker and a simulated AI agent (choose it as the fallback agent in Settings) let you try learning mode and the ✨ tab.
+
 ## 1.4.0b4 (beta)
 
 Includes everything from **1.3.7** (Russian, Ukrainian, Spanish and Portuguese starter packs, alphabetical language lists, plural forms of numbers, spoken name fills the aliases). The sandbox voice language list has the new languages too.

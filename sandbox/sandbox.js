@@ -7,7 +7,7 @@ const WS_KEY_V1 = "lexi-sandbox-workspace-v1"; // <= 1.3: one workspace, read on
 const ST_KEY = "lexi-sandbox-states-v1";
 const VOICE_KEY = "lexi-sandbox-voice-lang";
 let VOICE_LANG = (() => { try { return localStorage.getItem(VOICE_KEY) || "sk"; } catch { return "sk"; } })();
-const PANEL_VERSION = "1.4.0b4";
+const PANEL_VERSION = "1.4.0b5";
 
 const AREAS = {
   "light.obyvacka_strop": "Obývačka", "light.vianocna_retaz": "Obývačka", "climate.klima_obyvacka": "Obývačka",
@@ -161,7 +161,7 @@ const ready = (async () => {
   py.FS.writeFile("/lexi/homeassistant/__init__.py", "");
   py.FS.writeFile("/lexi/homeassistant/core.py", "class HomeAssistant:\n    pass\n");
   py.FS.writeFile("/lexi/lexi_assist/__init__.py", "");
-  const files = ["lexicon_engine.py", "dictionaries.py", "language_presets.py", "language_presets.json", "lexicon_seed.json", "bridge.py"];
+  const files = ["lexicon_engine.py", "dictionaries.py", "learning.py", "language_presets.py", "language_presets.json", "lexicon_seed.json", "bridge.py"];
   await Promise.all(files.map(async (f) => {
     const r = await fetch("py/" + f);
     if (!r.ok) throw new Error(f + ": HTTP " + r.status);
@@ -315,13 +315,22 @@ $("#assist").addEventListener("submit", async (e) => {
   const inp = $("#assist-text"); const text = inp.value.trim(); if (!text) return;
   inp.value = ""; say("me", text);
   try {
-    const r = await callWS({ type: "sandbox/assist", text, language: VOICE_LANG });
+    const r = await callWS({ type: "sandbox/assist", text, language: VOICE_LANG, device_id: "sandbox_speaker" });
     const where = r.dictionary_name ? " · 📖 " + r.dictionary_name : "";
     if (r.matched) {
       const live = r.live_entity_state;
       let speech = r.rendered_speech || "";
       if (r.entry.intent_type === "query" && live === "unavailable") speech = r.entry.spoken_label + " nie je dostupné.";
       say("bot", speech.trim() || "(tichá odpoveď)", `${r.match_type} · ${r.confidence} · ${r.latency_ms} ms${where}`);
+    } else if (r.learned) {
+      say("bot", r.speech, "🎓 režim učenia" + where);
+    } else if (r.ai_calls && r.ai_calls.length) {
+      // Simulated AI agent: carries out what it understood (slowly, like a real one).
+      await new Promise((ok) => setTimeout(ok, 900));
+      for (const c of r.ai_calls) { const [d, sv] = c.service.split("."); callService(d, sv, {}, { entity_id: c.entity_ids }); }
+      say("bot", "(Simulácia AI) Hotovo: " + r.ai_calls.map((c) => c.service + " → " + c.entity_ids.join(", ")).join("; "), "AI agent · ~900 ms · zapísané do ✨ Naučené");
+    } else if (r._settings.fallbackAgentId && r.ai_calls) {
+      say("bot", "(Simulácia AI) Toto znie ako otázka, AI by na ňu odpovedala.", "AI agent · otázka");
     } else if (r._settings.fallbackAgentId) {
       say("bot", (r.no_dictionary ? "(Simulácia) Pre jazyk " + VOICE_LANG.toUpperCase() + " nie je aktívny žiadny slovník" : "(Simulácia) Lexikón nenašiel zhodu") + " – otázka by išla AI agentovi " + r._settings.fallbackAgentId + ".", "fallback" + where);
     } else if (r.no_dictionary) {

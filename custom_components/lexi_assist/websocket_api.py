@@ -21,7 +21,7 @@ from .language_presets import (
 )
 from .lexicon_engine import LexiconEngine
 from .entity_watch import async_update_issue, entity_issues
-from .storage import async_persist, get_library
+from .storage import async_persist, get_learnbook, get_library, schedule_learn_save
 
 
 def async_register_websocket_commands(hass: HomeAssistant) -> None:
@@ -33,6 +33,7 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_get_combinations)
     websocket_api.async_register_command(hass, ws_dictionaries)
     websocket_api.async_register_command(hass, ws_entity_fix)
+    websocket_api.async_register_command(hass, ws_learn)
 
 
 def _stats(engine: LexiconEngine) -> dict[str, Any]:
@@ -89,6 +90,8 @@ def _collect_live_ha_entities(hass: HomeAssistant) -> tuple[list[dict[str, Any]]
                 "state": st.state,
                 "unit": st.attributes.get("unit_of_measurement", ""),
                 "area": area_name,
+                # 1.4.0b5: names people already use for it in Home Assistant (helps the learning queue)
+                "aliases": sorted(a for a in (reg_entry.aliases if reg_entry else ()) if isinstance(a, str)),
             }
         )
 
@@ -388,3 +391,66 @@ async def ws_entity_fix(
     await async_persist(hass, write_yaml=bool(changed))
     async_update_issue(hass)
     connection.send_result(msg["id"], {"changed": changed, **_dictionaries_payload(hass)})
+
+
+def _satellites(hass: HomeAssistant) -> list[dict[str, str]]:
+    """Voice devices (assist_satellite entities) the learning mode can be limited to."""
+    ent_reg = er.async_get(hass)
+    dev_reg = dr.async_get(hass)
+    out: dict[str, str] = {}
+    for entry in ent_reg.entities.values():
+        if entry.domain != "assist_satellite" or not entry.device_id or entry.disabled_by:
+            continue
+        dev = dev_reg.async_get(entry.device_id)
+        name = (dev.name_by_user or dev.name) if dev else ""
+        state = hass.states.get(entry.entity_id)
+        out[entry.device_id] = name or (state.attributes.get("friendly_name") if state else "") or entry.entity_id
+    return [{"device_id": k, "name": v} for k, v in sorted(out.items(), key=lambda kv: kv[1].lower())]
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "lexi_assist/learn",
+        vol.Required("action"): vol.In(["list", "mode", "resolve", "clear", "forget_never"]),
+        vol.Optional("since"): int,
+        vol.Optional("enabled"): bool,
+        vol.Optional("minutes"): vol.Coerce(int),
+        vol.Optional("device_id", default=""): str,
+        vol.Optional("device_name", default=""): str,
+        vol.Optional("item_id", default=""): str,
+        vol.Optional("resolution", default=""): str,
+        vol.Optional("info"): dict,
+        vol.Optional("status", default=""): str,
+    }
+)
+@callback
+def ws_learn(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Learning queue (1.4.0b5): list, learning mode on/off, add / skip / never."""
+    book = get_learnbook(hass)
+    action = msg["action"]
+    try:
+        if action == "list":
+            if msg.get("since") is not None and msg["since"] == book.seq:
+                connection.send_result(msg["id"], {"seq": book.seq, "unchanged": True, "mode": book.mode_state()})
+                return
+        elif action == "mode":
+            book.set_mode(
+                bool(msg.get("enabled")), msg.get("minutes") or 30,
+                msg.get("device_id", ""), msg.get("device_name", ""),
+            )
+        elif action == "resolve":
+            book.resolve(msg["item_id"], msg["resolution"], msg.get("info"))
+        elif action == "clear":
+            book.clear(msg.get("status") or "added")
+        elif action == "forget_never":
+            book.forget_never()
+    except (ValueError, KeyError) as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+        return
+    if action != "list":
+        schedule_learn_save(hass)
+    connection.send_result(msg["id"], {**book.payload(), "satellites": _satellites(hass)})
