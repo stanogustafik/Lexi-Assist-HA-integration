@@ -109,7 +109,7 @@ Si une phrase **n’est pas** dans votre lexique (p. ex. *« À quelle distance 
 LexiAssist déclare la prise en charge `MATCH_ALL` et une normalisation Unicode complète ; il fonctionne donc dans **toute langue** gérée par votre Whisper/STT et Piper/TTS :
 
 - **Choix automatique de la langue :** à l’ajout de l’intégration, LexiAssist regarde la langue de votre **pipeline Assist (STT/TTS)** (sinon la langue système de HA) et présélectionne le pack linguistique correspondant.
-- **Packs de départ fournis :** **slovaque, tchèque, polonais, allemand, hongrois, croate, néerlandais, italien, français et anglais**, plus **Personnalisé / vide** pour toute autre langue. Chaque pack contient les verbes du quotidien (lumières, interrupteurs, serrures, volets, questions aux capteurs), des mots de remplissage y compris les articles (*de, het, een* · *il, la, l’* · *le, la, les, l’*) et des réponses vocales.
+- **Packs de départ fournis :** **slovaque, tchèque, polonais, allemand, hongrois, croate, néerlandais, italien, français, anglais, russe, ukrainien, espagnol et portugais**, plus **Personnalisé / vide** pour toute autre langue. Chaque pack contient les verbes du quotidien (lumières, interrupteurs, serrures, volets, questions aux capteurs), des mots de remplissage y compris les articles (*de, het, een* · *il, la, l’* · *le, la, les, l’*) et des réponses vocales.
 - **Contributions faciles :** tous les packs sont dans `custom_components/lexi_assist/language_presets.json` — une nouvelle langue n’est qu’une nouvelle entrée JSON.
 
 ---
@@ -364,7 +364,7 @@ LexiAssist fournit des icônes PNG transparentes dans `custom_components/lexi_as
 ## Résumé du paquet
 
 - **Mode :** version HACS propre (aucune entité préchargée, choix automatique de la langue)
-- **Langues de départ :** slovaque (`sk`), tchèque (`cs`), polonais (`pl`), allemand (`de`), hongrois (`hu`), croate (`hr`), néerlandais (`nl`), italien (`it`), français (`fr`), anglais (`en`) et Personnalisé (`custom`)
+- **Langues de départ :** slovaque (`sk`), tchèque (`cs`), polonais (`pl`), allemand (`de`), hongrois (`hu`), croate (`hr`), néerlandais (`nl`), italien (`it`), français (`fr`), anglais (`en`), russe (`ru`), ukrainien (`uk`), espagnol (`es`), portugais (`pt`) et Personnalisé (`custom`)
 - **Groupes de commandes préréglés :** 10
 - **Entités préchargées :** 0
 - **Combinaisons :** compilées à l’enregistrement (quelques ms dans une maison normale), dès que vous ajoutez des entités

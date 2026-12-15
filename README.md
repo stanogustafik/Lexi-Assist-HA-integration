@@ -107,7 +107,7 @@ If a spoken sentence is **not** in your home lexicon (for example, *"What is the
 LexiAssist declares `MATCH_ALL` language support and full Unicode normalization, meaning it works in **any language** supported by your Whisper/STT and Piper/TTS setup:
 
 - **Auto-Detected Setup:** When adding the integration, LexiAssist automatically inspects your preferred Home Assistant **Assist Pipeline (STT/TTS language)** (falling back to HA's system language) and pre-selects the matching language pack as the default.
-- **Bundled Starter Packs:** Includes ready-to-edit starter command packs for **Slovak, Czech, Polish, German, Hungarian, Croatian, Dutch, Italian, French and English**, plus a **Custom / Empty Starter** for any other language. Each pack has the everyday verbs (lights, switches, locks, covers, sensor questions), filler words including articles (*de, het, een* · *il, la, l’* · *le, la, les, l’*) and voice replies.
+- **Bundled Starter Packs:** Includes ready-to-edit starter command packs for **Slovak, Czech, Polish, German, Hungarian, Croatian, Dutch, Italian, French, English, Russian, Ukrainian, Spanish and Portuguese**, plus a **Custom / Empty Starter** for any other language. Each pack has the everyday verbs (lights, switches, locks, covers, sensor questions), filler words including articles (*de, het, een* · *il, la, l’* · *le, la, les, l’*) and voice replies.
 - **Easy Community Contributions:** All starter packs live in `custom_components/lexi_assist/language_presets.json` — adding a new language requires only adding a JSON entry.
 
 ---
@@ -363,7 +363,7 @@ LexiAssist bundles transparent PNG brand icons in `custom_components/lexi_assist
 ## Package Summary
 
 - **Export Mode:** Clean Final HACS Release (zero preloaded entities, auto-detected multi-language setup)
-- **Bundled Starter Languages:** Slovak (`sk`), Czech (`cs`), Polish (`pl`), German (`de`), Hungarian (`hu`), Croatian (`hr`), Dutch (`nl`), Italian (`it`), French (`fr`), English (`en`), plus Custom (`custom`)
+- **Bundled Starter Languages:** Slovak (`sk`), Czech (`cs`), Polish (`pl`), German (`de`), Hungarian (`hu`), Croatian (`hr`), Dutch (`nl`), Italian (`it`), French (`fr`), English (`en`), Russian (`ru`), Ukrainian (`uk`), Spanish (`es`), Portuguese (`pt`), plus Custom (`custom`)
 - **Preloaded Command Groups:** 10
 - **Preloaded Entities:** 0
 - **Pre-compiled Combinations:** Compiled on save (a few ms for a typical home) as soon as you add entities in HA

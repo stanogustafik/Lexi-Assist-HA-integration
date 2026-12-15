@@ -425,8 +425,12 @@ class LexiAssistPanel extends HTMLElement {
       this._stats = res.stats;
       this._haEntities = res.ha_entities || [];
       this._conversationAgents = res.conversation_agents || [];
-      this._availableLanguages = res.available_languages || [];
       this._detectedLanguage = res.detected_language || {};
+      // The Assist language goes first, the rest stays in the server's (alphabetical) order.
+      const detectedCode = this._detectedLanguage.preset_code;
+      this._availableLanguages = (res.available_languages || []).slice().sort(
+        (a, b) => (b.code === detectedCode && detectedCode !== "custom") - (a.code === detectedCode && detectedCode !== "custom")
+      );
       this._selectedLangPack =
         (res.workspace && res.workspace.settings && res.workspace.settings.languageCode) ||
         this._detectedLanguage.preset_code ||
@@ -494,6 +498,11 @@ class LexiAssistPanel extends HTMLElement {
 
   async _saveWorkspace(force = false) {
     if (!this._hass || !this._workspace) return;
+    // A spoken name with no aliases is used as the first alias (instead of failing the check).
+    (this._workspace.entities || []).forEach((e) => {
+      const label = String(e.spokenLabel || "").trim();
+      if (label && !(e.standaloneForms || []).length) e.standaloneForms = [label];
+    });
     const issues = this._collectSaveIssues(this._workspace);
     if (issues.errors.length || (!force && issues.warnings.length)) {
       this._saveCheck = issues;
@@ -1033,6 +1042,7 @@ class LexiAssistPanel extends HTMLElement {
           color: inherit; border-radius: 6px; padding: 6px 10px; cursor: pointer; font-size: 14px;
         }
         .title { font-size: 18px; font-weight: 700; margin: 0; }
+        .title .ver { font-size: 11px; font-weight: 500; margin-left: 8px; color: var(--secondary-text-color, #64748b); vertical-align: middle; }
         .meta { font-size: 12px; color: var(--secondary-text-color, #64748b); margin-top: 2px; }
         .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
         .btn {
@@ -1195,7 +1205,7 @@ class LexiAssistPanel extends HTMLElement {
           ${this._narrow ? '<button class="menu-btn" id="haMenuBtn">☰</button>' : ""}
           <img src="/lexi_assist_static/icon.png" alt="LexiAssist" style="width:32px;height:32px;border-radius:8px;flex-shrink:0;" onerror="this.style.display='none'" />
           <div>
-            <h1 class="title">LexiAssist Voice Lexicon</h1>
+            <h1 class="title">LexiAssist Voice Lexicon${_ver ? '<span class="ver">v' + this._escapeHtml(_ver) + "</span>" : ""}</h1>
             <div class="meta">${this._escapeHtml(this._t("top.connected", { count: liveEntities.length }))}</div>
           </div>
         </div>
@@ -1413,6 +1423,24 @@ class LexiAssistPanel extends HTMLElement {
         this._entFilter = "all";
         this._scrollToActive = true;
         this._render();
+      };
+    });
+    $$('[data-ent-edit][data-field="spokenLabel"]').forEach((el) => {
+      const boundRec = ws.entities[Number(el.getAttribute("data-ent-edit"))];
+      el.oninput = () => {
+        // While the aliases are empty or just repeat the spoken name, keep them in step with it.
+        const rec = boundRec;
+        if (!rec || !ws.entities.includes(rec)) return;
+        const prev = String(rec.spokenLabel || "").trim().toLowerCase();
+        const value = el.value.trim();
+        const forms = rec.standaloneForms || [];
+        rec.spokenLabel = el.value;
+        this._markDirty("ent", rec);
+        if (!forms.length || (forms.length === 1 && String(forms[0]).trim().toLowerCase() === prev)) {
+          rec.standaloneForms = value ? [value] : [];
+          const aliasEl = this.shadowRoot.querySelector(`[data-ent-edit="${el.getAttribute("data-ent-edit")}"][data-field="standaloneForms"]`);
+          if (aliasEl) aliasEl.value = rec.standaloneForms.join(", ");
+        }
       };
     });
     $$("[data-ent-edit]").forEach((el) => {

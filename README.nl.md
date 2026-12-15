@@ -111,7 +111,7 @@ Staat een zin **niet** in je lexicon (bijv. *„Hoe ver is de maan?”*), dan ka
 LexiAssist meldt `MATCH_ALL`-taalondersteuning en volledige Unicode-normalisatie, en werkt dus in **elke taal** die je Whisper/STT en Piper/TTS aankunnen:
 
 - **Automatische taalkeuze:** bij het toevoegen van de integratie kijkt LexiAssist naar de taal van je **Assist-pipeline (STT/TTS)** (anders de systeemtaal van HA) en kiest het passende taalpakket voor.
-- **Meegeleverde startpakketten:** **Slowaaks, Tsjechisch, Pools, Duits, Hongaars, Kroatisch, Nederlands, Italiaans, Frans en Engels**, plus **Eigen / leeg** voor elke andere taal. Elk pakket heeft de dagelijkse werkwoorden (lampen, schakelaars, sloten, rolluiken, sensorvragen), opvulwoorden inclusief lidwoorden (*de, het, een* · *il, la, l’* · *le, la, les, l’*) en spraakantwoorden. Het Nederlandse pakket begrijpt ook scheidbare werkwoorden: *zet de keukenlamp aan*, *doe het rolluik dicht*.
+- **Meegeleverde startpakketten:** **Slowaaks, Tsjechisch, Pools, Duits, Hongaars, Kroatisch, Nederlands, Italiaans, Frans, Engels, Russisch, Oekraïens, Spaans en Portugees**, plus **Eigen / leeg** voor elke andere taal. Elk pakket heeft de dagelijkse werkwoorden (lampen, schakelaars, sloten, rolluiken, sensorvragen), opvulwoorden inclusief lidwoorden (*de, het, een* · *il, la, l’* · *le, la, les, l’*) en spraakantwoorden. Het Nederlandse pakket begrijpt ook scheidbare werkwoorden: *zet de keukenlamp aan*, *doe het rolluik dicht*.
 - **Makkelijk bijdragen:** alle pakketten staan in `custom_components/lexi_assist/language_presets.json` — een nieuwe taal is alleen een nieuwe JSON-regel.
 
 ---
@@ -366,7 +366,7 @@ LexiAssist bevat transparante PNG-pictogrammen in `custom_components/lexi_assist
 ## Pakketoverzicht
 
 - **Modus:** schone HACS-release (geen vooraf geladen entiteiten, automatische taalkeuze)
-- **Starttalen:** Slowaaks (`sk`), Tsjechisch (`cs`), Pools (`pl`), Duits (`de`), Hongaars (`hu`), Kroatisch (`hr`), Nederlands (`nl`), Italiaans (`it`), Frans (`fr`), Engels (`en`) en Eigen (`custom`)
+- **Starttalen:** Slowaaks (`sk`), Tsjechisch (`cs`), Pools (`pl`), Duits (`de`), Hongaars (`hu`), Kroatisch (`hr`), Nederlands (`nl`), Italiaans (`it`), Frans (`fr`), Engels (`en`), Russisch (`ru`), Oekraïens (`uk`), Spaans (`es`), Portugees (`pt`) en Eigen (`custom`)
 - **Vooraf ingestelde commandogroepen:** 10
 - **Vooraf geladen entiteiten:** 0
 - **Combinaties:** worden bij het opslaan gecompileerd (enkele ms in een normaal huis), zodra je entiteiten toevoegt
