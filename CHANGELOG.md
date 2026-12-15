@@ -33,6 +33,17 @@ Beta release: HACS shows it only when *Show beta versions* is on for LexiAssist.
 
 ### Upgrading
 - Nothing is converted: your current workspace becomes your first dictionary (named after its language, e.g. *Môj slovník*, *My dictionary*; active) and keeps its storage file, so going back to 1.3.x still works. Other dictionaries are stored in `.storage/lexi_assist_dict_*`, the list in `.storage/lexi_assist_library`.
+## 1.3.7
+
+### New
+- **Starter packs for Russian, Ukrainian, Spanish and Portuguese.** Everyday verbs for lights, switches, locks, covers and sensor questions, filler words (*пожалуйста* · *будь ласка* · *por favor, el, la* · *por favor, o, a*) and voice replies. They are offered in the setup dialog and picked automatically when your Assist pipeline uses one of these languages. LexiAssist now ships 14 starter languages.
+- **The spoken name fills the aliases.** While the aliases field is empty, or only repeats the spoken name, it follows what you type into **Spoken name**; more aliases are added after a comma. **Save & Rebuild** no longer reports an item that has a spoken name but no aliases: the spoken name is used as the first alias.
+- **Version number** next to the panel title.
+
+### Changes
+- **Language lists are sorted alphabetically** (in the setup dialog and in Engine & Fallback Settings), with *Custom / Empty Starter* last. In the panel the language of your Assist pipeline comes first.
+- **Correct plural forms of numbers** in all 11 panel languages (*1 entita, 2 entity, 5 entít* · *1 encja, 2 encje, 5 encji* · *1 entity, 2 entities*), for example in the number of found entities, saved combinations and group targets.
+
 ## 1.3.6
 
 ### New

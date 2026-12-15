@@ -109,7 +109,7 @@ Jeśli zdania **nie ma** w twoim słowniku (np. *„Jak daleko jest Księżyc?�
 LexiAssist deklaruje obsługę `MATCH_ALL` i pełną normalizację Unicode, więc działa w **każdym języku**, który obsługuje twój Whisper/STT i Piper/TTS:
 
 - **Automatyczny wybór języka:** przy dodawaniu integracji LexiAssist sprawdza język twojej **Assist pipeline (STT/TTS)** (w przeciwnym razie język systemu HA) i wybiera pasujący pakiet językowy.
-- **Dołączone pakiety startowe:** **słowacki, czeski, polski, niemiecki, węgierski, chorwacki, niderlandzki, włoski, francuski i angielski**, plus **Własny / pusty** dla dowolnego innego języka. Każdy pakiet zawiera codzienne czasowniki (światła, przełączniki, zamki, rolety, pytania o czujniki), słowa wypełniające łącznie z rodzajnikami (*de, het, een* · *il, la, l’* · *le, la, les, l’*) i odpowiedzi głosowe.
+- **Dołączone pakiety startowe:** **słowacki, czeski, polski, niemiecki, węgierski, chorwacki, niderlandzki, włoski, francuski, angielski, rosyjski, ukraiński, hiszpański i portugalski**, plus **Własny / pusty** dla dowolnego innego języka. Każdy pakiet zawiera codzienne czasowniki (światła, przełączniki, zamki, rolety, pytania o czujniki), słowa wypełniające łącznie z rodzajnikami (*de, het, een* · *il, la, l’* · *le, la, les, l’*) i odpowiedzi głosowe.
 - **Łatwy wkład społeczności:** wszystkie pakiety są w `custom_components/lexi_assist/language_presets.json` — nowy język to tylko nowy wpis w JSON.
 
 ---
@@ -364,7 +364,7 @@ LexiAssist zawiera przezroczyste ikony PNG w `custom_components/lexi_assist/bran
 ## Podsumowanie pakietu
 
 - **Tryb:** czyste wydanie dla HACS (bez wstępnie dodanych encji, automatyczny wybór języka)
-- **Języki startowe:** słowacki (`sk`), czeski (`cs`), polski (`pl`), niemiecki (`de`), węgierski (`hu`), chorwacki (`hr`), niderlandzki (`nl`), włoski (`it`), francuski (`fr`), angielski (`en`) oraz Własny (`custom`)
+- **Języki startowe:** słowacki (`sk`), czeski (`cs`), polski (`pl`), niemiecki (`de`), węgierski (`hu`), chorwacki (`hr`), niderlandzki (`nl`), włoski (`it`), francuski (`fr`), angielski (`en`), rosyjski (`ru`), ukraiński (`uk`), hiszpański (`es`), portugalski (`pt`) oraz Własny (`custom`)
 - **Wstępnie ustawione grupy poleceń:** 10
 - **Wstępnie dodane encje:** 0
 - **Kombinacje:** kompilowane przy zapisie (kilka ms w typowym domu), gdy tylko dodasz encje

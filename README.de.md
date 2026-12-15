@@ -109,7 +109,7 @@ Steht ein Satz **nicht** in deinem Lexikon (z. B. *„Wie weit ist der Mond entf
 LexiAssist meldet `MATCH_ALL`-Sprachunterstützung und volle Unicode-Normalisierung und funktioniert daher in **jeder Sprache**, die dein Whisper/STT und Piper/TTS beherrschen:
 
 - **Automatische Sprachwahl:** Beim Hinzufügen der Integration prüft LexiAssist die Sprache deiner **Assist-Pipeline (STT/TTS)** (sonst die Systemsprache von HA) und wählt das passende Sprachpaket vor.
-- **Mitgelieferte Startpakete:** **Slowakisch, Tschechisch, Polnisch, Deutsch, Ungarisch, Kroatisch, Niederländisch, Italienisch, Französisch und Englisch**, dazu **Eigenes / leeres Paket** für jede andere Sprache. Jedes Paket enthält die alltäglichen Verben (Licht, Schalter, Schlösser, Rollläden, Sensorfragen), Füllwörter samt Artikeln (*de, het, een* · *il, la, l’* · *le, la, les, l’*) und Sprachantworten.
+- **Mitgelieferte Startpakete:** **Slowakisch, Tschechisch, Polnisch, Deutsch, Ungarisch, Kroatisch, Niederländisch, Italienisch, Französisch, Englisch, Russisch, Ukrainisch, Spanisch und Portugiesisch**, dazu **Eigenes / leeres Paket** für jede andere Sprache. Jedes Paket enthält die alltäglichen Verben (Licht, Schalter, Schlösser, Rollläden, Sensorfragen), Füllwörter samt Artikeln (*de, het, een* · *il, la, l’* · *le, la, les, l’*) und Sprachantworten.
 - **Einfache Beiträge:** Alle Pakete liegen in `custom_components/lexi_assist/language_presets.json` — eine neue Sprache ist nur ein neuer JSON-Eintrag.
 
 ---
@@ -364,7 +364,7 @@ LexiAssist bringt transparente PNG-Symbole in `custom_components/lexi_assist/bra
 ## Paketübersicht
 
 - **Modus:** sauberes HACS-Release (keine vorinstallierten Entitäten, automatische Sprachwahl)
-- **Startsprachen:** Slowakisch (`sk`), Tschechisch (`cs`), Polnisch (`pl`), Deutsch (`de`), Ungarisch (`hu`), Kroatisch (`hr`), Niederländisch (`nl`), Italienisch (`it`), Französisch (`fr`), Englisch (`en`) und Eigenes (`custom`)
+- **Startsprachen:** Slowakisch (`sk`), Tschechisch (`cs`), Polnisch (`pl`), Deutsch (`de`), Ungarisch (`hu`), Kroatisch (`hr`), Niederländisch (`nl`), Italienisch (`it`), Französisch (`fr`), Englisch (`en`), Russisch (`ru`), Ukrainisch (`uk`), Spanisch (`es`), Portugiesisch (`pt`) und Eigenes (`custom`)
 - **Vorinstallierte Befehlsgruppen:** 10
 - **Vorinstallierte Entitäten:** 0
 - **Kombinationen:** werden beim Speichern kompiliert (wenige ms in einem normalen Zuhause), sobald du Entitäten hinzufügst

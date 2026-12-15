@@ -109,7 +109,7 @@ Se una frase **non** è nel tuo lessico (es. *„Quanto dista la Luna?”*), Lex
 LexiAssist dichiara il supporto `MATCH_ALL` e la normalizzazione Unicode completa, quindi funziona in **qualsiasi lingua** gestita dal tuo Whisper/STT e Piper/TTS:
 
 - **Scelta automatica della lingua:** quando aggiungi l’integrazione, LexiAssist controlla la lingua della tua **pipeline Assist (STT/TTS)** (altrimenti la lingua di sistema di HA) e preseleziona il pacchetto linguistico adatto.
-- **Pacchetti iniziali inclusi:** **slovacco, ceco, polacco, tedesco, ungherese, croato, olandese, italiano, francese e inglese**, più **Personalizzato / vuoto** per qualsiasi altra lingua. Ogni pacchetto contiene i verbi di tutti i giorni (luci, interruttori, serrature, tapparelle, domande sui sensori), parole riempitive inclusi gli articoli (*de, het, een* · *il, la, l’* · *le, la, les, l’*) e risposte vocali.
+- **Pacchetti iniziali inclusi:** **slovacco, ceco, polacco, tedesco, ungherese, croato, olandese, italiano, francese, inglese, russo, ucraino, spagnolo e portoghese**, più **Personalizzato / vuoto** per qualsiasi altra lingua. Ogni pacchetto contiene i verbi di tutti i giorni (luci, interruttori, serrature, tapparelle, domande sui sensori), parole riempitive inclusi gli articoli (*de, het, een* · *il, la, l’* · *le, la, les, l’*) e risposte vocali.
 - **Contributi semplici:** tutti i pacchetti sono in `custom_components/lexi_assist/language_presets.json` — una nuova lingua è solo una nuova voce JSON.
 
 ---
@@ -364,7 +364,7 @@ LexiAssist include icone PNG trasparenti in `custom_components/lexi_assist/brand
 ## Riepilogo del pacchetto
 
 - **Modalità:** release HACS pulita (nessuna entità precaricata, scelta automatica della lingua)
-- **Lingue iniziali:** slovacco (`sk`), ceco (`cs`), polacco (`pl`), tedesco (`de`), ungherese (`hu`), croato (`hr`), olandese (`nl`), italiano (`it`), francese (`fr`), inglese (`en`) e Personalizzato (`custom`)
+- **Lingue iniziali:** slovacco (`sk`), ceco (`cs`), polacco (`pl`), tedesco (`de`), ungherese (`hu`), croato (`hr`), olandese (`nl`), italiano (`it`), francese (`fr`), inglese (`en`), russo (`ru`), ucraino (`uk`), spagnolo (`es`), portoghese (`pt`) e Personalizzato (`custom`)
 - **Gruppi di comandi preimpostati:** 10
 - **Entità precaricate:** 0
 - **Combinazioni:** compilate al salvataggio (pochi ms in una casa normale), appena aggiungi le entità

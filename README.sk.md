@@ -109,7 +109,7 @@ Ak veta **nie je** v tvojom slovníku (napr. *„Aká je vzdialenosť k Mesiacu?
 LexiAssist deklaruje podporu `MATCH_ALL` a plnú Unicode normalizáciu, takže funguje v **každom jazyku**, ktorý zvládne tvoj Whisper/STT a Piper/TTS:
 
 - **Automatická voľba jazyka:** pri pridaní integrácie LexiAssist zistí jazyk tvojej **Assist pipeline (STT/TTS)** (inak systémový jazyk HA) a predvyberie zodpovedajúci jazykový balík.
-- **Pribalené štartovacie balíky:** **slovenčina, čeština, poľština, nemčina, maďarčina, chorvátčina, holandčina, taliančina, francúzština a angličtina**, plus **Vlastný / prázdny** pre ľubovoľný iný jazyk. Každý balík má bežné slovesá (svetlá, vypínače, zámky, rolety, otázky na senzory), výplňové slová vrátane členov (*de, het, een* · *il, la, l’* · *le, la, les, l’*) a hlasové odpovede.
+- **Pribalené štartovacie balíky:** **slovenčina, čeština, poľština, nemčina, maďarčina, chorvátčina, holandčina, taliančina, francúzština, angličtina, ruština, ukrajinčina, španielčina a portugalčina**, plus **Vlastný / prázdny** pre ľubovoľný iný jazyk. Každý balík má bežné slovesá (svetlá, vypínače, zámky, rolety, otázky na senzory), výplňové slová vrátane členov (*de, het, een* · *il, la, l’* · *le, la, les, l’*) a hlasové odpovede.
 - **Jednoduché príspevky:** všetky balíky sú v `custom_components/lexi_assist/language_presets.json` — nový jazyk je len nový záznam v JSON.
 
 ---
@@ -364,7 +364,7 @@ LexiAssist obsahuje priehľadné PNG ikony v `custom_components/lexi_assist/bran
 ## Zhrnutie balíka
 
 - **Režim:** čisté vydanie pre HACS (žiadne prednastavené entity, automatická voľba jazyka)
-- **Štartovacie jazyky:** slovenčina (`sk`), čeština (`cs`), poľština (`pl`), nemčina (`de`), maďarčina (`hu`), chorvátčina (`hr`), holandčina (`nl`), taliančina (`it`), francúzština (`fr`), angličtina (`en`) a Vlastný (`custom`)
+- **Štartovacie jazyky:** slovenčina (`sk`), čeština (`cs`), poľština (`pl`), nemčina (`de`), maďarčina (`hu`), chorvátčina (`hr`), holandčina (`nl`), taliančina (`it`), francúzština (`fr`), angličtina (`en`), ruština (`ru`), ukrajinčina (`uk`), španielčina (`es`), portugalčina (`pt`) a Vlastný (`custom`)
 - **Prednastavené skupiny príkazov:** 10
 - **Prednastavené entity:** 0
 - **Kombinácie:** skompilujú sa pri uložení (pár ms pre bežnú domácnosť), hneď ako pridáš entity

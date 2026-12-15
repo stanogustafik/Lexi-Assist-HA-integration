@@ -7,7 +7,7 @@ const WS_KEY_V1 = "lexi-sandbox-workspace-v1"; // <= 1.3: one workspace, read on
 const ST_KEY = "lexi-sandbox-states-v1";
 const VOICE_KEY = "lexi-sandbox-voice-lang";
 let VOICE_LANG = (() => { try { return localStorage.getItem(VOICE_KEY) || "sk"; } catch { return "sk"; } })();
-const PANEL_VERSION = "1.4.0b3";
+const PANEL_VERSION = "1.4.0b4";
 
 const AREAS = {
   "light.obyvacka_strop": "Obývačka", "light.vianocna_retaz": "Obývačka", "climate.klima_obyvacka": "Obývačka",
@@ -278,7 +278,7 @@ function renderDevices() {
 $("#devices").addEventListener("click", async (e) => {
   const ren = e.target.closest("[data-ren]");
   if (ren) {
-    // 1.4.0b3: simulate renaming / removing an entity in Home Assistant
+    // 1.4.0b4: simulate renaming / removing an entity in Home Assistant
     const old = ren.dataset.ren;
     const nu = (prompt("Nové entity_id (ako pri premenovaní v Nastaveniach Home Assistant):", old) || "").trim().toLowerCase();
     if (!nu || nu === old || !/^[a-z_]+\.[a-z0-9_]+$/.test(nu) || states[nu]) return;

@@ -46,9 +46,34 @@ export function resolveUiLanguage(preference, haLanguage) {
   return hasLanguage(haLanguage) ? baseCode(haLanguage) : "en";
 }
 
+const _pluralRules = {};
+
+/** Plural category ("one", "few", "many", "other") of a number in the given language. */
+export function pluralCategory(lang, n) {
+  const code = baseCode(lang);
+  try {
+    _pluralRules[code] = _pluralRules[code] || new Intl.PluralRules(code);
+    return _pluralRules[code].select(Number(n));
+  } catch (e) {
+    return Number(n) === 1 ? "one" : "other";
+  }
+}
+
+/**
+ * A translation is either a string or an object of plural forms, e.g.
+ * { one: "%{count} entity", other: "%{count} entities" } (Slavic languages also use few/many).
+ * The form is chosen by vars.count.
+ */
+function pickForm(lang, value, vars) {
+  if (!value || typeof value !== "object") return value;
+  const n = vars && vars.count !== undefined ? vars.count : 0;
+  return value[pluralCategory(lang, n)] ?? value.other ?? value.many ?? Object.values(value)[0];
+}
+
 export function translate(lang, key, vars) {
   const table = STRINGS[baseCode(lang)] || EN;
-  let text = table[key] ?? EN[key] ?? key;
+  const own = table[key];
+  let text = own !== undefined ? pickForm(lang, own, vars) : EN[key] !== undefined ? pickForm("en", EN[key], vars) : key;
   if (vars) {
     text = text.replace(/%\{(\w+)\}/g, (m, name) => (name in vars ? String(vars[name]) : m));
   }
