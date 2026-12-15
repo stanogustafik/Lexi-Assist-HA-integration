@@ -41,6 +41,10 @@ def load_language_presets() -> list[dict[str, Any]]:
                     "actions": [],
                 }
             ]
+        # Alphabetical by label, the empty "custom" starter always last.
+        _PRESETS_CACHE.sort(
+            key=lambda p: (p.get("code") == "custom", str(p.get("label", "")).casefold())
+        )
     return copy.deepcopy(_PRESETS_CACHE)
 
 

@@ -2140,6 +2140,859 @@
     ]
   },
   {
+    "code": "ru",
+    "label": "Russian (Русский)",
+    "languageName": "Russian (Русский)",
+    "foldDiacritics": true,
+    "fillerWords": [
+      "пожалуйста",
+      "сейчас",
+      "мне",
+      "можешь",
+      "давай"
+    ],
+    "wordOrders": [
+      "{action} {entity}",
+      "{entity} {action}",
+      "{action} {entity} {area}",
+      "{action} {area} {entity}",
+      "{area} {action} {entity}"
+    ],
+    "unknownResponse": "Извините, я не знаю этой команды.",
+    "unavailableResponse": "{spoken_label}: сейчас недоступно.",
+    "errorResponse": "Не удалось выполнить команду для {spoken_label}.",
+    "actions": [
+      {
+        "id": "ru-light-on",
+        "name": "Light Turn On",
+        "intentType": "service",
+        "service": "light.turn_on",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "light"
+        ],
+        "phrases": [
+          "включи",
+          "зажги"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "Включаю {spoken_label}.",
+        "enabled": true
+      },
+      {
+        "id": "ru-light-off",
+        "name": "Light Turn Off",
+        "intentType": "service",
+        "service": "light.turn_off",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "light"
+        ],
+        "phrases": [
+          "выключи",
+          "погаси"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "Выключаю {spoken_label}.",
+        "enabled": true
+      },
+      {
+        "id": "ru-switch-on",
+        "name": "Switch Turn On",
+        "intentType": "service",
+        "service": "switch.turn_on",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "switch"
+        ],
+        "phrases": [
+          "включи",
+          "запусти"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "Включаю {spoken_label}.",
+        "enabled": true
+      },
+      {
+        "id": "ru-switch-off",
+        "name": "Switch Turn Off",
+        "intentType": "service",
+        "service": "switch.turn_off",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "switch"
+        ],
+        "phrases": [
+          "выключи",
+          "останови"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "Выключаю {spoken_label}.",
+        "enabled": true
+      },
+      {
+        "id": "ru-lock-lock",
+        "name": "Lock",
+        "intentType": "service",
+        "service": "lock.lock",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "lock"
+        ],
+        "phrases": [
+          "запри",
+          "заблокируй"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "Запираю {spoken_label}.",
+        "enabled": true
+      },
+      {
+        "id": "ru-lock-unlock",
+        "name": "Unlock",
+        "intentType": "service",
+        "service": "lock.unlock",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "lock"
+        ],
+        "phrases": [
+          "отопри",
+          "открой",
+          "разблокируй"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "Отпираю {spoken_label}.",
+        "enabled": true
+      },
+      {
+        "id": "ru-cover-open",
+        "name": "Open Cover",
+        "intentType": "service",
+        "service": "cover.open_cover",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "cover"
+        ],
+        "phrases": [
+          "открой",
+          "подними"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "Открываю {spoken_label}.",
+        "enabled": true
+      },
+      {
+        "id": "ru-cover-close",
+        "name": "Close Cover",
+        "intentType": "service",
+        "service": "cover.close_cover",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "cover"
+        ],
+        "phrases": [
+          "закрой",
+          "опусти"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "Закрываю {spoken_label}.",
+        "enabled": true
+      },
+      {
+        "id": "ru-cover-stop",
+        "name": "Stop Cover",
+        "intentType": "service",
+        "service": "cover.stop_cover",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "cover"
+        ],
+        "phrases": [
+          "останови",
+          "стоп"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "Останавливаю {spoken_label}.",
+        "enabled": true
+      },
+      {
+        "id": "ru-sensor-query",
+        "name": "Sensor Query Prefix",
+        "intentType": "query",
+        "service": "sensor.read",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "sensor",
+          "binary_sensor"
+        ],
+        "phrases": [
+          "какая",
+          "какой",
+          "сколько",
+          "скажи"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "{spoken_label}: {state}.",
+        "enabled": true
+      }
+    ]
+  },
+  {
+    "code": "uk",
+    "label": "Ukrainian (Українська)",
+    "languageName": "Ukrainian (Українська)",
+    "foldDiacritics": true,
+    "fillerWords": [
+      "будь ласка",
+      "зараз",
+      "мені",
+      "можеш",
+      "давай"
+    ],
+    "wordOrders": [
+      "{action} {entity}",
+      "{entity} {action}",
+      "{action} {entity} {area}",
+      "{action} {area} {entity}",
+      "{area} {action} {entity}"
+    ],
+    "unknownResponse": "Вибачте, я не знаю цієї команди.",
+    "unavailableResponse": "{spoken_label}: зараз недоступно.",
+    "errorResponse": "Не вдалося виконати команду для {spoken_label}.",
+    "actions": [
+      {
+        "id": "uk-light-on",
+        "name": "Light Turn On",
+        "intentType": "service",
+        "service": "light.turn_on",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "light"
+        ],
+        "phrases": [
+          "увімкни",
+          "ввімкни",
+          "запали"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "Вмикаю {spoken_label}.",
+        "enabled": true
+      },
+      {
+        "id": "uk-light-off",
+        "name": "Light Turn Off",
+        "intentType": "service",
+        "service": "light.turn_off",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "light"
+        ],
+        "phrases": [
+          "вимкни",
+          "погаси"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "Вимикаю {spoken_label}.",
+        "enabled": true
+      },
+      {
+        "id": "uk-switch-on",
+        "name": "Switch Turn On",
+        "intentType": "service",
+        "service": "switch.turn_on",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "switch"
+        ],
+        "phrases": [
+          "увімкни",
+          "ввімкни",
+          "запусти"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "Вмикаю {spoken_label}.",
+        "enabled": true
+      },
+      {
+        "id": "uk-switch-off",
+        "name": "Switch Turn Off",
+        "intentType": "service",
+        "service": "switch.turn_off",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "switch"
+        ],
+        "phrases": [
+          "вимкни",
+          "зупини"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "Вимикаю {spoken_label}.",
+        "enabled": true
+      },
+      {
+        "id": "uk-lock-lock",
+        "name": "Lock",
+        "intentType": "service",
+        "service": "lock.lock",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "lock"
+        ],
+        "phrases": [
+          "замкни",
+          "заблокуй"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "Замикаю {spoken_label}.",
+        "enabled": true
+      },
+      {
+        "id": "uk-lock-unlock",
+        "name": "Unlock",
+        "intentType": "service",
+        "service": "lock.unlock",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "lock"
+        ],
+        "phrases": [
+          "відімкни",
+          "відчини",
+          "розблокуй"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "Відмикаю {spoken_label}.",
+        "enabled": true
+      },
+      {
+        "id": "uk-cover-open",
+        "name": "Open Cover",
+        "intentType": "service",
+        "service": "cover.open_cover",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "cover"
+        ],
+        "phrases": [
+          "відкрий",
+          "підніми"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "Відкриваю {spoken_label}.",
+        "enabled": true
+      },
+      {
+        "id": "uk-cover-close",
+        "name": "Close Cover",
+        "intentType": "service",
+        "service": "cover.close_cover",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "cover"
+        ],
+        "phrases": [
+          "закрий",
+          "опусти"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "Закриваю {spoken_label}.",
+        "enabled": true
+      },
+      {
+        "id": "uk-cover-stop",
+        "name": "Stop Cover",
+        "intentType": "service",
+        "service": "cover.stop_cover",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "cover"
+        ],
+        "phrases": [
+          "зупини",
+          "стоп"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "Зупиняю {spoken_label}.",
+        "enabled": true
+      },
+      {
+        "id": "uk-sensor-query",
+        "name": "Sensor Query Prefix",
+        "intentType": "query",
+        "service": "sensor.read",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "sensor",
+          "binary_sensor"
+        ],
+        "phrases": [
+          "яка",
+          "який",
+          "скільки",
+          "скажи"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "{spoken_label}: {state}.",
+        "enabled": true
+      }
+    ]
+  },
+  {
+    "code": "es",
+    "label": "Spanish (Español)",
+    "languageName": "Spanish (Español)",
+    "foldDiacritics": true,
+    "fillerWords": [
+      "por favor",
+      "ahora",
+      "el",
+      "la",
+      "los",
+      "las",
+      "del",
+      "de la",
+      "en"
+    ],
+    "wordOrders": [
+      "{action} {entity}",
+      "{entity} {action}",
+      "{action} {entity} {area}",
+      "{action} {area} {entity}",
+      "{area} {action} {entity}"
+    ],
+    "unknownResponse": "Lo siento, no conozco este comando.",
+    "unavailableResponse": "{spoken_label} no está disponible en este momento.",
+    "errorResponse": "No se pudo ejecutar el comando para {spoken_label}.",
+    "actions": [
+      {
+        "id": "es-light-on",
+        "name": "Light Turn On",
+        "intentType": "service",
+        "service": "light.turn_on",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "light"
+        ],
+        "phrases": [
+          "enciende",
+          "prende",
+          "activa"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "Enciendo {spoken_label}.",
+        "enabled": true
+      },
+      {
+        "id": "es-light-off",
+        "name": "Light Turn Off",
+        "intentType": "service",
+        "service": "light.turn_off",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "light"
+        ],
+        "phrases": [
+          "apaga",
+          "desactiva"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "Apago {spoken_label}.",
+        "enabled": true
+      },
+      {
+        "id": "es-switch-on",
+        "name": "Switch Turn On",
+        "intentType": "service",
+        "service": "switch.turn_on",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "switch"
+        ],
+        "phrases": [
+          "enciende",
+          "prende",
+          "activa"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "Enciendo {spoken_label}.",
+        "enabled": true
+      },
+      {
+        "id": "es-switch-off",
+        "name": "Switch Turn Off",
+        "intentType": "service",
+        "service": "switch.turn_off",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "switch"
+        ],
+        "phrases": [
+          "apaga",
+          "desactiva"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "Apago {spoken_label}.",
+        "enabled": true
+      },
+      {
+        "id": "es-lock-lock",
+        "name": "Lock",
+        "intentType": "service",
+        "service": "lock.lock",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "lock"
+        ],
+        "phrases": [
+          "bloquea",
+          "cierra con llave"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "Bloqueo {spoken_label}.",
+        "enabled": true
+      },
+      {
+        "id": "es-lock-unlock",
+        "name": "Unlock",
+        "intentType": "service",
+        "service": "lock.unlock",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "lock"
+        ],
+        "phrases": [
+          "desbloquea",
+          "abre"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "Desbloqueo {spoken_label}.",
+        "enabled": true
+      },
+      {
+        "id": "es-cover-open",
+        "name": "Open Cover",
+        "intentType": "service",
+        "service": "cover.open_cover",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "cover"
+        ],
+        "phrases": [
+          "abre",
+          "sube"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "Abro {spoken_label}.",
+        "enabled": true
+      },
+      {
+        "id": "es-cover-close",
+        "name": "Close Cover",
+        "intentType": "service",
+        "service": "cover.close_cover",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "cover"
+        ],
+        "phrases": [
+          "cierra",
+          "baja"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "Cierro {spoken_label}.",
+        "enabled": true
+      },
+      {
+        "id": "es-cover-stop",
+        "name": "Stop Cover",
+        "intentType": "service",
+        "service": "cover.stop_cover",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "cover"
+        ],
+        "phrases": [
+          "detén",
+          "para",
+          "stop"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "Detengo {spoken_label}.",
+        "enabled": true
+      },
+      {
+        "id": "es-sensor-query",
+        "name": "Sensor Query Prefix",
+        "intentType": "query",
+        "service": "sensor.read",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "sensor",
+          "binary_sensor"
+        ],
+        "phrases": [
+          "cuál es",
+          "cuánto es",
+          "dime"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "{spoken_label} es {state}.",
+        "enabled": true
+      }
+    ]
+  },
+  {
+    "code": "pt",
+    "label": "Portuguese (Português)",
+    "languageName": "Portuguese (Português)",
+    "foldDiacritics": true,
+    "fillerWords": [
+      "por favor",
+      "agora",
+      "o",
+      "a",
+      "os",
+      "as",
+      "do",
+      "da",
+      "no",
+      "na"
+    ],
+    "wordOrders": [
+      "{action} {entity}",
+      "{entity} {action}",
+      "{action} {entity} {area}",
+      "{action} {area} {entity}",
+      "{area} {action} {entity}"
+    ],
+    "unknownResponse": "Desculpe, não conheço este comando.",
+    "unavailableResponse": "{spoken_label} não está disponível no momento.",
+    "errorResponse": "Não foi possível executar o comando para {spoken_label}.",
+    "actions": [
+      {
+        "id": "pt-light-on",
+        "name": "Light Turn On",
+        "intentType": "service",
+        "service": "light.turn_on",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "light"
+        ],
+        "phrases": [
+          "liga",
+          "acende",
+          "ativa"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "Vou ligar {spoken_label}.",
+        "enabled": true
+      },
+      {
+        "id": "pt-light-off",
+        "name": "Light Turn Off",
+        "intentType": "service",
+        "service": "light.turn_off",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "light"
+        ],
+        "phrases": [
+          "desliga",
+          "apaga",
+          "desativa"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "Vou desligar {spoken_label}.",
+        "enabled": true
+      },
+      {
+        "id": "pt-switch-on",
+        "name": "Switch Turn On",
+        "intentType": "service",
+        "service": "switch.turn_on",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "switch"
+        ],
+        "phrases": [
+          "liga",
+          "ativa"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "Vou ligar {spoken_label}.",
+        "enabled": true
+      },
+      {
+        "id": "pt-switch-off",
+        "name": "Switch Turn Off",
+        "intentType": "service",
+        "service": "switch.turn_off",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "switch"
+        ],
+        "phrases": [
+          "desliga",
+          "desativa"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "Vou desligar {spoken_label}.",
+        "enabled": true
+      },
+      {
+        "id": "pt-lock-lock",
+        "name": "Lock",
+        "intentType": "service",
+        "service": "lock.lock",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "lock"
+        ],
+        "phrases": [
+          "tranca",
+          "bloqueia"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "Vou trancar {spoken_label}.",
+        "enabled": true
+      },
+      {
+        "id": "pt-lock-unlock",
+        "name": "Unlock",
+        "intentType": "service",
+        "service": "lock.unlock",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "lock"
+        ],
+        "phrases": [
+          "destranca",
+          "desbloqueia",
+          "abre"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "Vou destrancar {spoken_label}.",
+        "enabled": true
+      },
+      {
+        "id": "pt-cover-open",
+        "name": "Open Cover",
+        "intentType": "service",
+        "service": "cover.open_cover",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "cover"
+        ],
+        "phrases": [
+          "abre",
+          "sobe",
+          "levanta"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "Vou abrir {spoken_label}.",
+        "enabled": true
+      },
+      {
+        "id": "pt-cover-close",
+        "name": "Close Cover",
+        "intentType": "service",
+        "service": "cover.close_cover",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "cover"
+        ],
+        "phrases": [
+          "fecha",
+          "desce",
+          "baixa"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "Vou fechar {spoken_label}.",
+        "enabled": true
+      },
+      {
+        "id": "pt-cover-stop",
+        "name": "Stop Cover",
+        "intentType": "service",
+        "service": "cover.stop_cover",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "cover"
+        ],
+        "phrases": [
+          "para",
+          "pare",
+          "stop"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "Vou parar {spoken_label}.",
+        "enabled": true
+      },
+      {
+        "id": "pt-sensor-query",
+        "name": "Sensor Query Prefix",
+        "intentType": "query",
+        "service": "sensor.read",
+        "serviceDataTemplate": "{}",
+        "domains": [
+          "sensor",
+          "binary_sensor"
+        ],
+        "phrases": [
+          "qual é",
+          "quanto é",
+          "diz-me",
+          "me diga"
+        ],
+        "requiresNumber": false,
+        "numberSuffixes": [],
+        "responseTemplate": "{spoken_label} é {state}.",
+        "enabled": true
+      }
+    ]
+  },
+  {
     "code": "custom",
     "label": "Custom / Any Other Language (Empty Starter)",
     "languageName": "Custom Language",
